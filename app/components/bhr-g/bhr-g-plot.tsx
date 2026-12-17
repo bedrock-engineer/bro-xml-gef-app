@@ -137,7 +137,9 @@ export function BHRGPlot({
             fill: "#a0522d",
             r: 4,
             symbol: "square",
-            title: t("anthropogenic"),
+            // A function, not a string: Plot reads a string title as a
+            // field name, which is undefined here and crashes the tip
+            title: () => t("anthropogenic"),
             tip: true,
           },
         ),
@@ -150,7 +152,7 @@ export function BHRGPlot({
               d.upperBoundary + (d.lowerBoundary - d.upperBoundary) / 2,
             fill: "#228b22",
             r: 3,
-            title: t("rooted"),
+            title: () => t("rooted"),
             symbol: "triangle",
             tip: true,
           },
