@@ -1,5 +1,5 @@
 import { analytics } from "~/util/analytics";
-import { downloadPng, downloadSvg } from "svg-crowbar";
+import { downloadPng, downloadSvg } from "~/util/svg-download";
 import {
   Button,
   Menu,
@@ -37,23 +37,13 @@ export function PlotDownloadButtons({
     }
 
     if (format === "svg") {
-      downloadSvg(plotElement, filename, {
-        css: "none",
-      });
+      downloadSvg(plotElement, filename);
     } else {
-      // The PNG is drawn at the on-screen size. A chart scaled down to fit a
-      // narrow screen is scaled back up, so the PNG has the same size there
-      // as on a wide screen.
-      const drawnWidth = plotElement.width.baseVal.value;
-      const shownWidth = plotElement.getBoundingClientRect().width;
-      const fitScale =
-        drawnWidth > 0 && shownWidth > 0 ? drawnWidth / shownWidth : 1;
-      downloadPng(plotElement, filename, {
-        css: "internal",
-        downloadPNGOptions: {
-          scale: window.devicePixelRatio * Math.max(1, fitScale),
+      downloadPng(plotElement, filename, window.devicePixelRatio || 1).catch(
+        (error: unknown) => {
+          console.error("Could not download PNG", error);
         },
-      });
+      );
     }
 
     return true;
