@@ -29,3 +29,4 @@ worker-configuration.d.ts
 !.env.example
 
 .agents
+docs
