@@ -15,10 +15,10 @@ TODO.md
 .claude/
 CLAUDE.md
 # Cloudflare
+.cloudflare/
 .mf
 .wrangler
 .dev.vars*
-worker-configuration.d.ts
 
 # Local env values (real tokens); templates below stay tracked
 .env

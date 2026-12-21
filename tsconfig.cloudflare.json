@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["workers/**/*", "worker-configuration.d.ts"],
+  "include": ["workers/**/*", ".cloudflare/types/**/*"],
   "exclude": [],
   "compilerOptions": {
     "types": ["vite/client"]

@@ -5,10 +5,11 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
+// @cloudflare/vite-plugin v2 always writes client assets here (build.outDir
+// is overridden), and the service worker has to land alongside them.
+const clientAssetsDir = ".cloudflare/output/v1/workers/default/assets";
+
 export default defineConfig({
-  build: {
-    outDir: "build/client",
-  },
   plugins: [
     // react-aria ships its UI strings (drag-and-drop, table, grid
     // announcements …) in ~34 languages; keep the app's two.
@@ -18,9 +19,9 @@ export default defineConfig({
     reactRouter(),
     VitePWA({
       registerType: "autoUpdate",
-      outDir: "build/client",
+      outDir: clientAssetsDir,
       workbox: {
-        globDirectory: "build/client",
+        globDirectory: clientAssetsDir,
         // Self-hosted IBM Plex (woff2 only; every browser we support reads it)
         globPatterns: ["**/*.{js,css,wasm,woff2}", "*.{ico,png,svg,gef}"],
         navigateFallback: null,
