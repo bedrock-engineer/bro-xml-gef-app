@@ -206,12 +206,12 @@ function coordinateItems(
       label: t("heightSystem"),
       value: elevation.heightSystem.name,
     });
-    if (elevation.surfaceElevation !== undefined) {
-      items.push({
-        label: t("surfaceLevel"),
-        value: `${elevation.surfaceElevation} m${plusMinus(elevation.uncertainty)}`,
-      });
-    }
+  }
+  if (elevation?.surfaceElevation !== undefined) {
+    items.push({
+      label: t("surfaceLevel"),
+      value: `${elevation.surfaceElevation} m${plusMinus(elevation.uncertainty)}`,
+    });
   }
   return items;
 }

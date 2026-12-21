@@ -53,6 +53,12 @@ function translateGefWarning(warning: GefWarning, t: TFunction): string {
         heightCode: warning.heightCode,
       });
     }
+    case "unknownCoordinateSystem": {
+      return t("unknownCoordinateSystemWarning", {
+        filename: warning.filename,
+        coordinateCode: warning.coordinateCode,
+      });
+    }
     case "zidWithoutHeight": {
       return t("zidWithoutHeight", { filename: warning.filename });
     }

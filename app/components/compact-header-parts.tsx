@@ -271,9 +271,15 @@ export function LocationDisplay({ location }: LocationDisplayProps) {
 interface SurfaceLevelRowProps {
   offset: Measure | null;
   datum: string | null | undefined;
+  /** The file's own reference level, for heights without a standard datum */
+  localReference?: string | undefined;
 }
 
-export function SurfaceLevelRow({ offset, datum }: SurfaceLevelRowProps) {
+export function SurfaceLevelRow({
+  offset,
+  datum,
+  localReference,
+}: SurfaceLevelRowProps) {
   const { t } = useTranslation();
 
   if (offset === null) {
@@ -285,6 +291,9 @@ export function SurfaceLevelRow({ offset, datum }: SurfaceLevelRowProps) {
       <dt className="text-gray-11">{t("surfaceLevel")}</dt>
       <dd>
         {formatMeasure(offset, 2)} {datum?.toLocaleUpperCase() ?? ""}
+        {localReference && (
+          <span className="text-gray-11"> ({localReference})</span>
+        )}
       </dd>
     </>
   );

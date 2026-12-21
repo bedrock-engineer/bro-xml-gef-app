@@ -34,13 +34,15 @@ export default {
     wasmUnsupported:
       "Het inlezen van GEF-bestanden vereist WebAssembly, wat deze browser niet ondersteunt. Werk je browser bij, of gebruik de nieuwste Safari, Chrome, Firefox of Edge.",
     missingZidHeader:
-      "Bestand '{{filename}}' mist ZID header (hoogtestelsel). Standaard ingesteld op 'Normaal Amsterdams Peil'. Dit kan de hoogte berekeningen en verticale positionering van metingen beïnvloeden.",
+      "Bestand '{{filename}}' mist ZID header (hoogtestelsel). Het maaiveldniveau is onbekend, dus er worden geen hoogtes getoond.",
     unknownHeightSystem:
-      "Bestand '{{filename}}' bevat onbekende hoogtestelsel code \"{{heightCode}}\". Standaard ingesteld op 'Normaal Amsterdams Peil'. Dit kan leiden tot onjuiste hoogte berekeningen.",
+      "Bestand '{{filename}}' bevat onbekende hoogtestelsel code \"{{heightCode}}\". Hoogtes worden zonder hoogtestelsel getoond.",
+    unknownCoordinateSystemWarning:
+      "Bestand '{{filename}}' bevat onbekende coördinatenstelsel code \"{{coordinateCode}}\". De locatie kan niet naar WGS84 worden omgezet en wordt niet op de kaart getoond.",
     zidWithoutHeight:
-      "Bestand '{{filename}}' heeft een ZID header zonder hoogtewaarde. Maaiveldniveau standaard ingesteld op 0m. Dit beïnvloedt diepte-naar-hoogte conversies en kan leiden tot onjuiste maaiveldmetingen.",
+      "Bestand '{{filename}}' heeft een ZID header zonder geldige hoogtewaarde. Het maaiveldniveau is onbekend, dus er worden geen hoogtes getoond.",
     missingXyidHeader:
-      "Bestand '{{filename}}' mist XYID header (coördinaat informatie). Locatie is onbekend, kan niet op de kaart weergeven of converteren naar WGS84.",
+      "Bestand '{{filename}}' heeft een ontbrekende of ongeldige XYID header (coördinaat informatie). Locatie is onbekend, kan niet op de kaart weergeven of converteren naar WGS84.",
     missingColumnInfoQuantity:
       "Bestand '{{filename}}' heeft {{count}} COLUMNINFO {{entry}} die het quantity nummer missen (4e element volgens GEF spec). Standaard ingesteld op quantity 0 (onbekend). Dit kan ervoor zorgen dat data kolommen verkeerd worden geïnterpreteerd of niet correct worden weergegeven.",
     missingColumnInfoQuantity_entry: "item",

@@ -282,7 +282,7 @@ export function getGefSurfaceLevel(
   }
   return {
     value: elevation.surfaceElevation,
-    datum: elevation.heightSystem?.code === "31000" ? "NAP" : null,
+    datum: elevation.heightSystem?.abbreviation ?? null,
   };
 }
 

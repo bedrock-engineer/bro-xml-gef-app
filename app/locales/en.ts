@@ -33,13 +33,15 @@ export default {
     wasmUnsupported:
       "Reading GEF files needs WebAssembly, which this browser doesn't support. Please update your browser, or use the latest Safari, Chrome, Firefox, or Edge.",
     missingZidHeader:
-      "File '{{filename}}' missing ZID header (height reference system). Defaulting to 'Normaal Amsterdams Peil'. This may affect elevation calculations and vertical positioning of measurements.",
+      "File '{{filename}}' missing ZID header (height reference system). Surface elevation is unknown, so no elevations are shown.",
     unknownHeightSystem:
-      "File '{{filename}}' contains unknown height system code \"{{heightCode}}\". Defaulting to 'Normaal Amsterdams Peil'. This may cause incorrect elevation calculations.",
+      "File '{{filename}}' contains unknown height system code \"{{heightCode}}\". Elevations are shown without a datum.",
+    unknownCoordinateSystemWarning:
+      "File '{{filename}}' contains unknown coordinate system code \"{{coordinateCode}}\". Location cannot be converted to WGS84, so it is not shown on the map.",
     zidWithoutHeight:
-      "File '{{filename}}' has ZID header without height value. Defaulting surface elevation to 0m. This will affect depth-to-elevation conversions and may produce incorrect ground level readings.",
+      "File '{{filename}}' has ZID header without a valid height value. Surface elevation is unknown, so no elevations are shown.",
     missingXyidHeader:
-      "File '{{filename}}' missing XYID header (coordinate information). Location is unknown, cannot display on map or convert to WGS84.",
+      "File '{{filename}}' has a missing or invalid XYID header (coordinate information). Location is unknown, cannot display on map or convert to WGS84.",
     missingColumnInfoQuantity:
       "File '{{filename}}' has {{count}} COLUMNINFO {{entry}} missing quantity number (4th element per GEF spec). Defaulting to quantity 0 (unknown). This may cause data columns to be misinterpreted or not displayed correctly.",
     missingColumnInfoQuantity_entry: "entry",

@@ -73,6 +73,7 @@ export function CompactGefHeader({ filename, file }: CompactGefHeaderProps) {
         <SurfaceLevelRow
           offset={getSurfaceLevel(file)}
           datum={getVerticalDatum(file)}
+          localReference={file.gef.processed.elevation?.localReference}
         />
         <DepthRow
           label={
