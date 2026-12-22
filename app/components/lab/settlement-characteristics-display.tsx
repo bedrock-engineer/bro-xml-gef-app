@@ -1,28 +1,41 @@
-import type {
-  Measure,
-  SettlementCharacteristicsDetermination,
-} from "@bedrock-engineer/bro-xml-parser";
+import { BHRGT_UNITS, type BHRGT } from "@bedrock-engineer/bro-xml-parser";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { formatIndication, formatUom } from "~/util/format";
+import { formatIndication, withUnit } from "~/util/format";
 import type { TranslateFunction } from "~/util/plot-config";
+import { CodeValue } from "~/components/code-value";
 import { PlotDownloadButtons } from "~/components/plot-download-buttons";
 import { PlotFigure } from "~/components/plot-figure";
 import {
+  buildCompressionPath,
+  buildPorePressureHistoryPlot,
+  buildPorePressureRatioPlot,
   buildSettlementCharacteristicsPlot,
-  buildSettlementHeightPlot,
+  buildSettlementHeightChangePlot,
   buildSettlementTimeSeriesPlot,
+  buildStressHistoryPlot,
+  compressionStepTypes,
+  isRateControlled,
+  stepsInOrder,
+  stepTypeStyle,
 } from "./settlement-characteristics-plot";
 import {
   booleanRow,
   codedRow,
   ConditionRows,
-  measureRow,
+  quantityRow,
   TestConditions,
 } from "./test-conditions";
 
+const UNITS =
+  BHRGT_UNITS.boreholeSampleAnalysis.investigatedInterval
+    .settlementCharacteristicsDetermination;
+const SATURATION_UNITS = UNITS.saturationStageAtCompression;
+const STEP_UNITS = UNITS.determinationStep;
+const RECORD_UNITS = STEP_UNITS.stressChangeDuringSettlement;
+
 interface SettlementCharacteristicsDisplayProps {
-  data: SettlementCharacteristicsDetermination;
+  data: BHRGT.SettlementCharacteristicsDetermination;
   baseFilename: string;
 }
 export function SettlementCharacteristicsDisplay({
@@ -32,15 +45,23 @@ export function SettlementCharacteristicsDisplay({
   const { t } = useTranslation();
   const plotRef = useRef<HTMLDivElement>(null);
   const saturation = data.saturationStageAtCompression;
-  const hasStrainSeries = data.determinationSteps.some((step) =>
+  const compressionTypes = compressionStepTypes(buildCompressionPath(data));
+  // A rate-controlled (CRS) test strains at a constant rate, so its strain
+  // against log time says nothing; it gets the pore pressure ratio and the
+  // stress and pore pressure history instead.
+  const rateControlled = isRateControlled(data);
+  const hasStressRecords = data.determinationStep.some(
+    (step) => step.stressChangeDuringSettlement.length > 0,
+  );
+  const hasStrainSeries = !rateControlled && hasStressRecords;
+  const hasRateHistory = rateControlled && hasStressRecords;
+  const hasPorePressure = data.determinationStep.some((step) =>
     step.stressChangeDuringSettlement.some(
-      (point) => point.elapsedTime != null && point.verticalStrain != null,
+      (record) => record.excessPoreWaterPressure !== null,
     ),
   );
-  const hasHeightSeries = data.determinationSteps.some((step) =>
-    step.heightChangeDuringSettlement.some(
-      (point) => point.time != null && point.height != null,
-    ),
+  const hasHeightSeries = data.determinationStep.some(
+    (step) => step.heightChangeDuringSettlement.length > 0,
   );
 
   return (
@@ -52,13 +73,27 @@ export function SettlementCharacteristicsDisplay({
           <ConditionRows
             rows={[
               codedRow(t("method"), data.determinationMethod),
-              measureRow(t("ringDiameter"), data.ringDiameter),
-              measureRow(t("temperature"), data.temperature),
-              measureRow(
+              quantityRow(
+                t("ringDiameter"),
+                data.ringDiameter,
+                UNITS.ringDiameter,
+              ),
+              quantityRow(
+                t("temperature"),
+                data.temperature,
+                UNITS.temperature,
+              ),
+              quantityRow(
                 t("maximumStressDifference"),
                 saturation?.maximumStressDifference,
+                SATURATION_UNITS.maximumStressDifference,
               ),
-              measureRow(t("maximumStrain"), saturation?.maximumStrain, 2),
+              quantityRow(
+                t("maximumStrain"),
+                saturation?.maximumStrain,
+                SATURATION_UNITS.maximumStrain,
+                2,
+              ),
             ]}
           />
         </dl>
@@ -66,31 +101,81 @@ export function SettlementCharacteristicsDisplay({
 
       <StepsTable data={data} />
 
-      <PlotFigure
-        containerRef={plotRef}
-        render={() =>
-          buildSettlementCharacteristicsPlot(data, t as TranslateFunction)
-        }
-        deps={[data, t]}
-      />
+      {compressionTypes.length > 0 && (
+        <>
+          <PlotFigure
+            containerRef={plotRef}
+            render={() =>
+              buildSettlementCharacteristicsPlot(data, t as TranslateFunction)
+            }
+            deps={[data, t]}
+          />
 
-      {/* Legend */}
-      <div className="mbs-3 flex gap-4 justify-center text-sm">
-        <div className="flex items-center gap-2">
-          <div aria-hidden="true" className="w-4 h-0.5 bg-blue-600"></div>
-          <span>{t("loading")}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div
-            aria-hidden="true"
-            className="w-4 h-0.5 bg-red-600"
-            style={{ borderBlockStart: "2px dashed oklch(57.7% 0.215 27.3)" }}
-          ></div>
-          <span>{t("unloading")}</span>
-        </div>
-      </div>
+          {/* Legend: the step types the curve passes through */}
+          <div className="mbs-3 flex gap-4 justify-center text-sm">
+            {compressionTypes.map((stepType) => {
+              const style = stepTypeStyle(stepType);
+              return (
+                <div key={stepType} className="flex items-center gap-2">
+                  <svg aria-hidden="true" width="16" height="2">
+                    <line
+                      x1="0"
+                      y1="1"
+                      x2="16"
+                      y2="1"
+                      stroke={style.color}
+                      strokeWidth="2"
+                      strokeDasharray={style.dash ?? undefined}
+                    />
+                  </svg>
+                  <span>
+                    {style.labelKey === null ? stepType : t(style.labelKey)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
 
-      <PlotDownloadButtons containerRef={plotRef} filename={baseFilename} />
+          <PlotDownloadButtons containerRef={plotRef} filename={baseFilename} />
+        </>
+      )}
+
+      {/* CRS: pore pressure ratio and test history (step-type legend above) */}
+      {hasRateHistory && hasPorePressure && (
+        <div className="mbs-4">
+          <h5 className="text-sm font-medium mbe-2 text-center">
+            {t("porePressureRatio")}
+          </h5>
+          <PlotFigure
+            render={() =>
+              buildPorePressureRatioPlot(data, t as TranslateFunction)
+            }
+            deps={[data, t]}
+            filename={`${baseFilename}-pore-pressure-ratio`}
+          />
+        </div>
+      )}
+      {hasRateHistory && (
+        <div className="mbs-4">
+          <h5 className="text-sm font-medium mbe-2 text-center">
+            {t("testHistory")}
+          </h5>
+          <PlotFigure
+            render={() => buildStressHistoryPlot(data, t as TranslateFunction)}
+            deps={[data, t]}
+            filename={`${baseFilename}-stress-history`}
+          />
+          {hasPorePressure && (
+            <PlotFigure
+              render={() =>
+                buildPorePressureHistoryPlot(data, t as TranslateFunction)
+              }
+              deps={[data, t]}
+              filename={`${baseFilename}-pore-pressure-history`}
+            />
+          )}
+        </div>
+      )}
 
       {/* Per-step consolidation curves (strain or height vs log time) */}
       {hasStrainSeries && (
@@ -114,7 +199,7 @@ export function SettlementCharacteristicsDisplay({
           </h5>
           <PlotFigure
             render={() =>
-              buildSettlementHeightPlot(data, t as TranslateFunction)
+              buildSettlementHeightChangePlot(data, t as TranslateFunction)
             }
             deps={[data, t]}
             filename={`${baseFilename}-height`}
@@ -137,11 +222,16 @@ export function SettlementCharacteristicsDisplay({
           ),
           booleanRow(t("irregularResult"), data.irregularResult, t),
           booleanRow(t("porousDiscWet"), saturation?.porousDiscWet, t),
-          measureRow(t("backPressure"), saturation?.backPressure),
+          quantityRow(
+            t("backPressure"),
+            saturation?.backPressure,
+            SATURATION_UNITS.backPressure,
+          ),
           booleanRow(t("constantHeight"), saturation?.constantHeight, t),
-          measureRow(
+          quantityRow(
             t("specimenHeightAfterwards"),
             saturation?.specimenHeightAfterwards,
+            SATURATION_UNITS.specimenHeightAfterwards,
           ),
           booleanRow(
             t("disturbanceInduced"),
@@ -155,41 +245,47 @@ export function SettlementCharacteristicsDisplay({
 }
 
 interface StepsTableProps {
-  data: SettlementCharacteristicsDetermination;
+  data: BHRGT.SettlementCharacteristicsDetermination;
 }
 
-const withUnit = (label: string, unit: string | null) =>
-  unit === null ? label : `${label} (${unit})`;
+/** "first → last" of a step's stress records, "–" without records. */
+function recordRange(
+  records: Array<BHRGT.StressAtSpecificSettlement>,
+  value: (record: BHRGT.StressAtSpecificSettlement) => number,
+): string {
+  const first = records[0];
+  const last = records.at(-1);
+  return first === undefined || last === undefined
+    ? "–"
+    : `${value(first)} → ${value(last)}`;
+}
 
-/** Summary table of the load steps: stress, 24h strain, rate and flags. */
+/**
+ * Summary table of the steps: type, stress and strain, rate and flags. A
+ * load-controlled step has its stress and 24 h strain; a rate-controlled step
+ * has neither, so it shows how stress and strain ran over its records.
+ */
 function StepsTable({ data }: StepsTableProps) {
   const { t } = useTranslation();
-  const steps = data.determinationSteps;
+  const steps = stepsInOrder(data);
 
   if (steps.length === 0) {
     return null;
   }
 
+  const rateControlled = isRateControlled(data);
   const hasRate = steps.some((step) => step.deformationRate != null);
   const hasSwell = steps.some((step) => step.swellObserved != null);
   const hasWet = steps.some((step) => step.wetPerformed != null);
 
-  // The unit is constant per column (fixed by the BRO catalogue), so it is
-  // stated once in the header and the cells hold bare numbers.
-  const unitOf = (
-    get: (step: (typeof steps)[number]) => Measure | null,
-  ): string | null => {
-    for (const step of steps) {
-      const measure = get(step);
-      if (measure) {
-        return formatUom(measure.uom);
-      }
-    }
-    return null;
-  };
-  const stressUnit = unitOf((step) => step.verticalStress);
-  const strainUnit = unitOf((step) => step.strainPoint24hours);
-  const rateUnit = unitOf((step) => step.deformationRate);
+  // BRO fixes the unit per column, so it is stated once in the header and the
+  // cells hold bare numbers.
+  const stressHeader = rateControlled
+    ? withUnit("σ′v", RECORD_UNITS.verticalEffectiveStress)
+    : withUnit("σ′v", STEP_UNITS.verticalStress);
+  const strainHeader = rateControlled
+    ? withUnit("ε", RECORD_UNITS.verticalStrain)
+    : withUnit("ε (24h)", STEP_UNITS.strainPoint24hours);
 
   return (
     <div className="overflow-x-auto mbe-4">
@@ -204,22 +300,28 @@ function StepsTable({ data }: StepsTableProps) {
             </th>
             <th
               scope="col"
-              className="py-2 px-2 text-end text-gray-11 font-medium"
+              className="py-2 px-2 text-start text-gray-11 font-medium"
             >
-              {withUnit("σv", stressUnit)}
+              {t("stepType")}
             </th>
             <th
               scope="col"
               className="py-2 px-2 text-end text-gray-11 font-medium"
             >
-              {withUnit("ε (24h)", strainUnit)}
+              {stressHeader}
+            </th>
+            <th
+              scope="col"
+              className="py-2 px-2 text-end text-gray-11 font-medium"
+            >
+              {strainHeader}
             </th>
             {hasRate && (
               <th
                 scope="col"
                 className="py-2 px-2 text-end text-gray-11 font-medium"
               >
-                {withUnit(t("deformationRate"), rateUnit)}
+                {withUnit(t("deformationRate"), STEP_UNITS.deformationRate)}
               </th>
             )}
             {hasSwell && (
@@ -241,18 +343,31 @@ function StepsTable({ data }: StepsTableProps) {
           </tr>
         </thead>
         <tbody>
-          {steps.map((step, index) => (
-            <tr key={index} className="border-be border-gray-4">
-              <td className="py-2 px-2">{step.stepNumber ?? index + 1}</td>
-              <td className="py-2 px-2 text-end font-mono">
-                {step.verticalStress?.value ?? "–"}
+          {steps.map((step) => (
+            <tr key={step.stepNumber} className="border-be border-gray-4">
+              <td className="py-2 px-2">{step.stepNumber}</td>
+              <td className="py-2 px-2">
+                <CodeValue coded={step.stepType} />
               </td>
               <td className="py-2 px-2 text-end font-mono">
-                {step.strainPoint24hours?.value.toFixed(2) ?? "–"}
+                {rateControlled
+                  ? recordRange(
+                      step.stressChangeDuringSettlement,
+                      (record) => record.verticalEffectiveStress,
+                    )
+                  : (step.verticalStress ?? "–")}
+              </td>
+              <td className="py-2 px-2 text-end font-mono">
+                {rateControlled
+                  ? recordRange(
+                      step.stressChangeDuringSettlement,
+                      (record) => record.verticalStrain,
+                    )
+                  : (step.strainPoint24hours?.toFixed(2) ?? "–")}
               </td>
               {hasRate && (
                 <td className="py-2 px-2 text-end font-mono">
-                  {step.deformationRate?.value ?? "–"}
+                  {step.deformationRate ?? "–"}
                 </td>
               )}
               {hasSwell && (

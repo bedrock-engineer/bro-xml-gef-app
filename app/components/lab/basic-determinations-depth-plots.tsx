@@ -1,16 +1,20 @@
-import type { InvestigatedInterval } from "@bedrock-engineer/bro-xml-parser";
+import { BHRGT_UNITS, type BHRGT } from "@bedrock-engineer/bro-xml-parser";
 import { max } from "d3-array";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { formatUom, withUnit } from "~/util/format";
 import type { TranslateFunction } from "~/util/plot-config";
 import { PlotFigure } from "~/components/plot-figure";
 import {
   buildDepthProfilesPlot,
+  formatDeterminationValue,
   type DeterminationConfig,
 } from "./basic-determinations-depth-plots-render";
 
+const UNITS = BHRGT_UNITS.boreholeSampleAnalysis.investigatedInterval;
+
 interface BasicDeterminationsDepthPlotsProps {
-  intervals: Array<InvestigatedInterval>;
+  intervals: Array<BHRGT.InvestigatedInterval>;
   baseFilename: string;
 }
 
@@ -24,58 +28,79 @@ export function BasicDeterminationsDepthPlots({
     () => [
       {
         key: "waterContent",
-        getValue: (d) => d.waterContentDetermination?.waterContent?.value,
+        // The first result, when BRO holds several (per drying temperature)
+        getValue: (d) =>
+          d.waterContentDetermination?.determinationResult[0]?.waterContent,
         domain: [0, 100],
         label: t("waterContent"),
-        unit: "%",
+        unit: UNITS.waterContentDetermination.determinationResult.waterContent,
         ticks: 5,
       },
       {
         key: "volumetricMassDensity",
         getValue: (d) =>
-          d.volumetricMassDensityDetermination?.volumetricMassDensity?.value,
+          d.volumetricMassDensityDetermination?.volumetricMassDensity,
         domain: [1, 2.5],
         label: t("bulkDensity"),
-        unit: "g/cm³",
+        unit: UNITS.volumetricMassDensityDetermination.volumetricMassDensity,
         ticks: 5,
       },
       {
         key: "organicMatterContent",
         getValue: (d) =>
-          d.organicMatterContentDetermination?.organicMatterContent?.value,
+          d.organicMatterContentDetermination?.organicMatterContent,
         domain: [0, 100],
         label: t("organicMatterContent"),
-        unit: "%",
+        unit: UNITS.organicMatterContentDetermination.organicMatterContent,
         ticks: 5,
       },
       {
         key: "carbonateContent",
-        getValue: (d) =>
-          d.carbonateContentDetermination?.carbonateContent?.value,
+        getValue: (d) => d.carbonateContentDetermination?.carbonateContent,
         domain: [0, 50],
         label: t("carbonateContent"),
-        unit: "%",
+        unit: UNITS.carbonateContentDetermination.carbonateContent,
         ticks: 5,
       },
       {
-        key: "volumetricMassDensityOfSolids",
+        key: "volumetricMassDensitySolids",
         getValue: (d) =>
-          d.volumetricMassDensityOfSolidsDetermination
-            ?.volumetricMassDensityOfSolids?.value,
+          d.volumetricMassDensitySolidsDetermination
+            ?.volumetricMassDensitySolids,
         domain: [2, 3],
         label: t("particleDensity"),
-        unit: "g/cm³",
+        unit: UNITS.volumetricMassDensitySolidsDetermination
+          .volumetricMassDensitySolids,
         ticks: 5,
       },
       {
         key: "maximumUndrainedShearStrength",
         getValue: (d) =>
           d.maximumUndrainedShearStrengthDetermination
-            ?.maximumUndrainedShearStrength?.value,
+            ?.maximumUndrainedShearStrength,
         domain: [0, 200],
         label: t("undrainedShearStrength"),
-        unit: "kPa",
+        unit: UNITS.maximumUndrainedShearStrengthDetermination
+          .maximumUndrainedShearStrength,
         ticks: 5,
+      },
+      {
+        key: "saturatedPermeability",
+        // The first result at a dry density, else the one at a load: an
+        // interval rarely holds more than one (see the interval's details)
+        getValue: (d) =>
+          d.saturatedPermeabilityDetermination
+            ?.saturatedPermeabilityAtSpecificDensity[0]
+            ?.saturatedPermeability ??
+          d.saturatedPermeabilityDetermination
+            ?.saturatedPermeabilityAtSpecificLoad?.saturatedPermeability,
+        domain: [1e-10, 1e-3],
+        label: t("saturatedPermeability"),
+        unit: UNITS.saturatedPermeabilityDetermination
+          .saturatedPermeabilityAtSpecificDensity.saturatedPermeability,
+        ticks: 3,
+        log: true,
+        format: (value) => value.toExponential(1),
       },
     ],
     [t],
@@ -91,7 +116,7 @@ export function BasicDeterminationsDepthPlots({
   );
 
   // Calculate max depth for y-axis
-  const maxDepth = max(intervals, (d) => d.endDepth?.value) ?? 10;
+  const maxDepth = max(intervals, (d) => d.endDepth) ?? 10;
 
   if (availableDeterminations.length === 0) {
     return null;
@@ -125,7 +150,7 @@ export function BasicDeterminationsDepthPlots({
 }
 
 interface SummaryTableProps {
-  intervals: Array<InvestigatedInterval>;
+  intervals: Array<BHRGT.InvestigatedInterval>;
   determinations: Array<DeterminationConfig>;
 }
 
@@ -150,7 +175,7 @@ function SummaryTable({ intervals, determinations }: SummaryTableProps) {
               scope="col"
               className="py-2 px-2 text-start text-gray-11 font-medium"
             >
-              {t("depth")} (m)
+              {withUnit(t("depth"), UNITS.beginDepth)}
             </th>
             {determinations.map((det) => (
               <th
@@ -160,7 +185,9 @@ function SummaryTable({ intervals, determinations }: SummaryTableProps) {
               >
                 {det.label}
                 <br />
-                <span className="font-normal text-xs">({det.unit})</span>
+                <span className="font-normal text-xs">
+                  ({formatUom(det.unit)})
+                </span>
               </th>
             ))}
           </tr>
@@ -169,14 +196,14 @@ function SummaryTable({ intervals, determinations }: SummaryTableProps) {
           {intervalsWithData.map((interval, index) => (
             <tr key={index} className="border-be border-gray-4">
               <td className="py-2 px-2 font-mono text-gray-12">
-                {interval.beginDepth?.value.toFixed(2) ?? "–"} –{" "}
-                {interval.endDepth?.value.toFixed(2) ?? "–"}
+                {interval.beginDepth.toFixed(2)} –{" "}
+                {interval.endDepth.toFixed(2)}
               </td>
               {determinations.map((det) => {
                 const value = det.getValue(interval);
                 return (
                   <td key={det.key} className="py-2 px-2 text-end font-mono">
-                    {value == null ? "–" : value.toFixed(2)}
+                    {value == null ? "–" : formatDeterminationValue(det, value)}
                   </td>
                 );
               })}

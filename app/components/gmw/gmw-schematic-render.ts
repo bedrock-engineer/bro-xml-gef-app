@@ -1,7 +1,8 @@
+import { GMW_UNITS } from "@bedrock-engineer/bro-xml-parser";
 import * as Plot from "@observablehq/plot";
 import { max, min } from "d3-array";
 import type { GMWData, GMWMonitoringTube } from "~/types/bro-data";
-import { formatCode, formatMeasure } from "~/util/format";
+import { formatCode, formatQuantity } from "~/util/format";
 import {
   createWatermarkMark,
   type TranslateFunction,
@@ -54,16 +55,16 @@ function segmentTitle(
   t: TranslateFunction,
 ): string {
   const lines = [
-    `${t("tube")} ${tube.tubeNumber ?? "?"} — ${kindLabel}`,
+    `${t("tube")} ${tube.tubeNumber} — ${kindLabel}`,
     `${top.toFixed(2)} – ${bottom.toFixed(2)} m NAP`,
   ];
-  const material = formatCode(tube.materialUsed?.tubeMaterial);
+  const material = formatCode(tube.materialUsed.tubeMaterial);
   if (material) {
     lines.push(`${t("tubeMaterial")}: ${material}`);
   }
   if (tube.tubeTopDiameter !== null) {
     lines.push(
-      `${t("tubeTopDiameter")}: ${formatMeasure(tube.tubeTopDiameter)}`,
+      `${t("tubeTopDiameter")}: ${formatQuantity(tube.tubeTopDiameter, GMW_UNITS.monitoringTube.tubeTopDiameter)}`,
     );
   }
   const status = formatCode(tube.tubeStatus);
@@ -100,10 +101,11 @@ export function buildGmwSchematic({
     // Decommissioned tubes stay visible but fade back.
     const opacity = tube.tubeInUse === "nee" ? 0.45 : 1;
 
-    const tubeTop = tube.tubeTopPosition?.value ?? null;
-    const screenTop = tube.screen?.screenTopPosition?.value ?? null;
-    const screenBottom = tube.screen?.screenBottomPosition?.value ?? null;
-    const sumpLength = tube.sedimentSump?.sedimentSumpLength?.value ?? null;
+    // Positions in m NAP, lengths in m.
+    const tubeTop = tube.tubeTopPosition;
+    const screenTop = tube.screen.screenTopPosition;
+    const screenBottom = tube.screen.screenBottomPosition;
+    const sumpLength = tube.sedimentSump?.sedimentSumpLength ?? null;
 
     // Plain riser: from the screen top up to the tube top.
     if (tubeTop !== null && screenTop !== null && tubeTop > screenTop) {
@@ -158,13 +160,10 @@ export function buildGmwSchematic({
     // Geo-ohm cable electrodes, marked at their NAP position on the tube.
     for (const cable of tube.geoOhmCable) {
       for (const electrode of cable.electrode) {
-        const position = electrode.electrodePosition?.value ?? null;
-        if (position === null) {
-          continue;
-        }
+        const position = electrode.electrodePosition;
         const lines = [
-          `${t("tube")} ${tube.tubeNumber ?? "?"} — ${t("electrodes")}`,
-          `${t("geoOhmCables")} ${cable.cableNumber ?? "?"} · #${electrode.electrodeNumber ?? "?"}`,
+          `${t("tube")} ${tube.tubeNumber} — ${t("electrodes")}`,
+          `${t("geoOhmCables")} ${cable.cableNumber} · #${electrode.electrodeNumber}`,
           `${position.toFixed(2)} m NAP`,
         ];
         const electrodeStatus = formatCode(electrode.electrodeStatus);
@@ -177,7 +176,7 @@ export function buildGmwSchematic({
 
     // Label the column at its highest known point.
     const labelY = tubeTop ?? screenTop ?? screenBottom;
-    if (labelY !== null && tube.tubeNumber !== null) {
+    if (labelY !== null) {
       const suffix = tube.tubeInUse === "nee" ? ` (${t("notInUse")})` : "";
       labels.push({
         x: center,
@@ -191,8 +190,7 @@ export function buildGmwSchematic({
     return null;
   }
 
-  const groundLevel =
-    data.deliveredVerticalPosition?.groundLevelPosition?.value ?? null;
+  const groundLevel = data.deliveredVerticalPosition.groundLevelPosition;
 
   const lows = [
     ...segments.map((segment) => segment.y1),

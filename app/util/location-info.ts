@@ -1,149 +1,132 @@
-import type {
-  Coded,
-  Location,
-  Measure,
+import {
+  BHRG_UNITS,
+  BHRGT_UNITS,
+  CPT_UNITS,
+  GMW_UNITS,
 } from "@bedrock-engineer/bro-xml-parser";
 import type { TFunction } from "i18next";
-import type { BROData } from "~/types/bro-data";
+import type { BHRGData, BHRGTData, CPTData, GMWData } from "~/types/bro-data";
 import type { HeaderItem } from "~/types/header-types";
 import { formatKvkParty } from "./bronhouders";
 import {
   codeItem,
   formatDeliveredLocation,
-  formatMeasure,
+  formatQuantity,
   formatStandardizedLocation,
 } from "./format";
-import { formatDate } from "./format-date";
+import { formatDate, knownDate } from "./format-date";
 
-// The positioning fields differ per object type (GMW lacks dates/operators,
-// CPT stores operators as a bare KvK string, the borehole types as an
-// organization object). These structural types cover every variant so one
-// helper can render them all.
-type KvkParty = string | { chamberOfCommerceNumber: string | null } | null;
+/** The BRO types with a location of their own; a GLD is located through its well. */
+type LocatedData = CPTData | BHRGTData | BHRGData | GMWData;
 
-interface DeliveredLocationFields {
-  location?: Location | null;
-  horizontalPositioningDate?: string | null;
-  horizontalPositioningMethod?: Coded | null;
-  horizontalPositioningOperator?: KvkParty;
-}
+/** The units of the delivered vertical position, per BRO type. */
+const VERTICAL_UNITS = {
+  CPT: CPT_UNITS.deliveredVerticalPosition,
+  "BHR-GT": BHRGT_UNITS.deliveredVerticalPosition,
+  "BHR-G": BHRG_UNITS.deliveredVerticalPosition,
+  GMW: GMW_UNITS.deliveredVerticalPosition,
+} as const;
 
-interface StandardizedLocationFields {
-  location?: Location | null;
-  coordinateTransformation?: Coded | null;
-}
-
-interface VerticalPositionFields {
-  localVerticalReferencePoint?: Coded | null;
-  offset?: Measure | null;
-  waterDepth?: Measure | null;
-  verticalDatum?: Coded | null;
-  verticalPositioningDate?: string | null;
-  verticalPositioningMethod?: Coded | null;
-  verticalPositioningOperator?: KvkParty;
-  groundLevelPositioningMethod?: Coded | null;
-}
-
-function kvkNumberOf(party: KvkParty | undefined): string | null {
-  if (!party) {
-    return null;
-  }
-  return typeof party === "string" ? party : party.chamberOfCommerceNumber;
+/** A positioning operator: CPT gives the KvK number, the boreholes an organization. */
+function kvkNumberOf(
+  operator: string | { chamberOfCommerceNumber: string | null } | null,
+): string | null {
+  return typeof operator === "string"
+    ? operator
+    : (operator?.chamberOfCommerceNumber ?? null);
 }
 
 /**
- * Get location-related header items for any BRO data type
+ * Location-related header items of a BRO object: its delivered and standardized
+ * location, and its delivered vertical position.
  */
 export function getLocationItems(
-  data: BROData,
+  data: LocatedData,
   t: TFunction,
 ): Array<HeaderItem> {
-  const items: Array<HeaderItem> = [];
-  const delivered = (
-    "deliveredLocation" in data ? data.deliveredLocation : null
-  ) as DeliveredLocationFields | null;
-  const standardized = (
-    "standardizedLocation" in data ? data.standardizedLocation : null
-  ) as StandardizedLocationFields | null;
-  const vertical = (
-    "deliveredVerticalPosition" in data ? data.deliveredVerticalPosition : null
-  ) as VerticalPositionFields | null;
-
-  if (delivered?.location) {
-    items.push({
+  const delivered = data.deliveredLocation;
+  const standardized = data.standardizedLocation;
+  const vertical = data.deliveredVerticalPosition;
+  const items: Array<HeaderItem> = [
+    {
       label: t("deliveredLocation"),
       value: formatDeliveredLocation(delivered.location),
-    });
+    },
+  ];
+
+  if ("horizontalPositioningDate" in delivered) {
+    const date = knownDate(delivered.horizontalPositioningDate);
+    if (date) {
+      items.push({
+        label: t("horizontalPositioningDate"),
+        value: formatDate(date),
+      });
+    }
   }
-  if (delivered?.horizontalPositioningDate) {
-    items.push({
-      label: t("horizontalPositioningDate"),
-      value: formatDate(delivered.horizontalPositioningDate),
-    });
-  }
-  if (delivered?.horizontalPositioningMethod) {
-    items.push(
-      codeItem(
-        t("horizontalPositioningMethod"),
-        delivered.horizontalPositioningMethod,
-      ),
-    );
-  }
-  const horizontalOperator = kvkNumberOf(
-    delivered?.horizontalPositioningOperator,
+  items.push(
+    codeItem(
+      t("horizontalPositioningMethod"),
+      delivered.horizontalPositioningMethod,
+    ),
   );
-  if (horizontalOperator) {
-    items.push({
-      label: t("horizontalPositioningOperator"),
-      value: formatKvkParty(horizontalOperator),
-    });
+  if ("horizontalPositioningOperator" in delivered) {
+    const operator = kvkNumberOf(delivered.horizontalPositioningOperator);
+    if (operator) {
+      items.push({
+        label: t("horizontalPositioningOperator"),
+        value: formatKvkParty(operator),
+      });
+    }
   }
 
-  if (standardized?.location) {
-    items.push({
+  items.push(
+    {
       label: t("standardizedLocation"),
       value: formatStandardizedLocation(standardized.location),
-    });
-  }
-  if (standardized?.coordinateTransformation) {
-    items.push(
-      codeItem(
-        t("coordinateTransformation"),
-        standardized.coordinateTransformation,
-      ),
-    );
-  }
+    },
+    codeItem(
+      t("coordinateTransformation"),
+      standardized.coordinateTransformation,
+    ),
+  );
 
-  if (vertical?.offset != null) {
+  if (vertical.offset !== null) {
     items.push({
       label: t("verticalOffset"),
-      value: formatMeasure(vertical.offset, 2),
+      value: formatQuantity(
+        vertical.offset,
+        VERTICAL_UNITS[data.broType].offset,
+        2,
+      ),
     });
   }
-  if (vertical?.waterDepth != null) {
-    items.push({
-      label: t("waterDepth"),
-      value: formatMeasure(vertical.waterDepth, 2),
-    });
+  if (data.broType !== "GMW") {
+    const survey = data.deliveredVerticalPosition;
+    if (survey.waterDepth !== null) {
+      items.push({
+        label: t("waterDepth"),
+        value: formatQuantity(
+          survey.waterDepth,
+          VERTICAL_UNITS[data.broType].waterDepth,
+          2,
+        ),
+      });
+    }
   }
-  if (vertical?.verticalDatum) {
-    items.push({
-      label: t("verticalDatum"),
-      value: vertical.verticalDatum.code,
-    });
+  items.push(
+    { label: t("verticalDatum"), value: vertical.verticalDatum.code },
+    codeItem(t("referencePoint"), vertical.localVerticalReferencePoint),
+  );
+  if ("verticalPositioningDate" in vertical) {
+    const date = knownDate(vertical.verticalPositioningDate);
+    if (date) {
+      items.push({
+        label: t("verticalPositioningDate"),
+        value: formatDate(date),
+      });
+    }
   }
-  if (vertical?.localVerticalReferencePoint) {
-    items.push(
-      codeItem(t("referencePoint"), vertical.localVerticalReferencePoint),
-    );
-  }
-  if (vertical?.verticalPositioningDate) {
-    items.push({
-      label: t("verticalPositioningDate"),
-      value: formatDate(vertical.verticalPositioningDate),
-    });
-  }
-  if (vertical?.verticalPositioningMethod) {
+  if ("verticalPositioningMethod" in vertical) {
     items.push(
       codeItem(
         t("verticalPositioningMethod"),
@@ -151,14 +134,16 @@ export function getLocationItems(
       ),
     );
   }
-  const verticalOperator = kvkNumberOf(vertical?.verticalPositioningOperator);
-  if (verticalOperator) {
-    items.push({
-      label: t("verticalPositioningOperator"),
-      value: formatKvkParty(verticalOperator),
-    });
+  if ("verticalPositioningOperator" in vertical) {
+    const operator = kvkNumberOf(vertical.verticalPositioningOperator);
+    if (operator) {
+      items.push({
+        label: t("verticalPositioningOperator"),
+        value: formatKvkParty(operator),
+      });
+    }
   }
-  if (vertical?.groundLevelPositioningMethod) {
+  if ("groundLevelPositioningMethod" in vertical) {
     items.push(
       codeItem(
         t("groundLevelPositioningMethod"),

@@ -1,3 +1,4 @@
+import { CPT_UNITS } from "@bedrock-engineer/bro-xml-parser";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { HeaderItem, HeaderSection } from "~/types/header-types";
@@ -13,10 +14,11 @@ import {
   codeItem,
   describeCode,
   formatIndication,
-  formatMeasure,
+  formatMetres,
   formatQualityClass,
+  formatQuantity,
 } from "~/util/format";
-import { formatDate } from "~/util/format-date";
+import { formatDate, knownDate } from "~/util/format-date";
 import { getLocationItems } from "~/util/location-info";
 import { getRegistrationItems } from "~/util/registration-info";
 import { CardTitle } from "~/components/card";
@@ -46,8 +48,6 @@ interface CompactCptHeaderProps {
 
 export function CompactCptHeader({ filename, data }: CompactCptHeaderProps) {
   const { t } = useTranslation();
-  const location = getLocation(data);
-  const survey = data.conePenetrometerSurvey;
 
   return (
     <CompactHeaderWrapper
@@ -73,7 +73,7 @@ export function CompactCptHeader({ filename, data }: CompactCptHeaderProps) {
 
       {/* Right column - Location and test info */}
       <HeaderColumn>
-        <LocationDisplay location={location} />
+        <LocationDisplay location={getLocation(data)} />
         <SurfaceLevelRow
           offset={getSurfaceLevel(data)}
           datum={getVerticalDatum(data)}
@@ -84,7 +84,7 @@ export function CompactCptHeader({ filename, data }: CompactCptHeaderProps) {
         />
         <HeaderRow
           label={t("qualityClass")}
-          value={formatQualityClass(survey?.qualityClass)}
+          value={formatQualityClass(data.conePenetrometerSurvey.qualityClass)}
         />
       </HeaderColumn>
     </CompactHeaderWrapper>
@@ -101,86 +101,70 @@ const SUMMARY_COLUMNS = [
 ] as const;
 
 function getCptSurveyInfo(data: CPTData, t: TFunction): Array<HeaderItem> {
-  const items: Array<HeaderItem> = [];
   const survey = data.conePenetrometerSurvey;
-  const predrilledDepth = survey?.trajectory?.predrilledDepth ?? null;
-  const finalDepth = survey?.trajectory?.finalDepth ?? null;
-  const groundwaterLevel = data.additionalInvestigation?.groundwaterLevel;
-
-  if (data.deliveryContext) {
-    items.push(codeItem(t("deliveryContext"), data.deliveryContext));
-  }
-  if (data.surveyPurpose) {
-    items.push(codeItem(t("surveyPurpose"), data.surveyPurpose));
-  }
-  if (data.cptStandard) {
-    items.push(codeItem(t("cptStandard"), data.cptStandard));
-  }
-  if (survey?.cptMethod) {
-    items.push(codeItem(t("cptMethod"), survey.cptMethod));
-  }
-  if (survey?.qualityClass) {
-    items.push({
+  const investigation = data.additionalInvestigation;
+  const investigationDate = knownDate(investigation?.investigationDate);
+  const items: Array<HeaderItem> = [
+    codeItem(t("deliveryContext"), data.deliveryContext),
+    codeItem(t("surveyPurpose"), data.surveyPurpose),
+    codeItem(t("cptStandard"), data.cptStandard),
+    codeItem(t("cptMethod"), survey.cptMethod),
+    {
       label: t("qualityClass"),
       value: formatQualityClass(survey.qualityClass),
       description: describeCode(survey.qualityClass),
-    });
-  }
-  if (predrilledDepth !== null) {
+    },
+  ];
+
+  if (survey.trajectory.predrilledDepth !== null) {
     items.push({
       label: t("predrilledDepth"),
-      value: formatMeasure(predrilledDepth, 2),
+      value: formatMetres(survey.trajectory.predrilledDepth, 2),
     });
   }
-  if (finalDepth !== null) {
-    items.push({
-      label: t("finalDepth"),
-      value: formatMeasure(finalDepth, 2),
-    });
-  }
-  if (groundwaterLevel != null) {
+  items.push({
+    label: t("finalDepth"),
+    value: formatMetres(survey.trajectory.finalDepth, 2),
+  });
+  if (investigation?.groundwaterLevel != null) {
     items.push({
       label: t("waterLevel"),
-      value: formatMeasure(groundwaterLevel, 2),
+      value: formatMetres(investigation.groundwaterLevel, 2),
     });
   }
-  if (survey?.stopCriterion) {
-    items.push(codeItem(t("stopCriterion"), survey.stopCriterion));
-  }
-  if (survey?.dissipationTestPerformed != null) {
-    items.push({
-      label: t("dissipationTest"),
-      value: formatIndication(survey.dissipationTestPerformed, t),
-    });
-  }
-  if (survey?.sensorAzimuth != null) {
+  items.push(codeItem(t("stopCriterion"), survey.stopCriterion), {
+    label: t("dissipationTest"),
+    value: formatIndication(survey.dissipationTestPerformed, t),
+  });
+  if (survey.sensorAzimuth !== null) {
     items.push({
       label: t("sensorAzimuth"),
-      value: formatMeasure(survey.sensorAzimuth),
+      value: formatQuantity(
+        survey.sensorAzimuth,
+        CPT_UNITS.conePenetrometerSurvey.sensorAzimuth,
+      ),
     });
   }
-  if (data.additionalInvestigationPerformed != null) {
-    items.push({
-      label: t("additionalInvestigationPerformed"),
-      value: formatIndication(data.additionalInvestigationPerformed, t),
-    });
-  }
-  if (data.additionalInvestigation?.investigationDate) {
+  items.push({
+    label: t("additionalInvestigationPerformed"),
+    value: formatIndication(data.additionalInvestigationPerformed, t),
+  });
+  if (investigationDate) {
     items.push({
       label: t("investigationDate"),
-      value: formatDate(data.additionalInvestigation.investigationDate),
+      value: formatDate(investigationDate),
     });
   }
-  if (data.additionalInvestigation?.conditions) {
+  if (investigation?.conditions) {
     items.push({
       label: t("investigationConditions"),
-      value: data.additionalInvestigation.conditions,
+      value: investigation.conditions,
     });
   }
-  if (data.additionalInvestigation?.surfaceDescription) {
+  if (investigation?.surfaceDescription) {
     items.push({
       label: t("surfaceDescription"),
-      value: data.additionalInvestigation.surfaceDescription,
+      value: investigation.surfaceDescription,
     });
   }
 
@@ -191,55 +175,33 @@ function getCptLocationInfo(data: CPTData, t: TFunction): Array<HeaderItem> {
   return getLocationItems(data, t);
 }
 
+/** The cone's dimensions, and the digits shown for each. */
+const CONE_DIMENSIONS = [
+  { key: "coneSurfaceArea", digits: undefined },
+  { key: "coneDiameter", digits: undefined },
+  { key: "coneSurfaceQuotient", digits: 3 },
+  { key: "coneToFrictionSleeveDistance", digits: undefined },
+  { key: "frictionSleeveSurfaceArea", digits: undefined },
+  { key: "frictionSleeveSurfaceQuotient", digits: 3 },
+] as const;
+
+const CONE_UNITS = CPT_UNITS.conePenetrometerSurvey.conePenetrometer;
+
 function getCptEquipmentInfo(data: CPTData, t: TFunction): Array<HeaderItem> {
-  const items: Array<HeaderItem> = [];
-  const cone = data.conePenetrometerSurvey?.conePenetrometer;
+  const cone = data.conePenetrometerSurvey.conePenetrometer;
+  const items: Array<HeaderItem> = [
+    { label: t("description"), value: cone.description },
+    { label: t("cptType"), value: cone.conePenetrometerType },
+  ];
 
-  if (!cone) {
-    return items;
-  }
-
-  if (cone.description) {
-    items.push({ label: t("description"), value: cone.description });
-  }
-  if (cone.conePenetrometerType) {
-    items.push({ label: t("cptType"), value: cone.conePenetrometerType });
-  }
-  if (cone.coneSurfaceArea !== null) {
-    items.push({
-      label: t("coneSurfaceArea"),
-      value: formatMeasure(cone.coneSurfaceArea),
-    });
-  }
-  if (cone.coneDiameter !== null) {
-    items.push({
-      label: t("coneDiameter"),
-      value: formatMeasure(cone.coneDiameter),
-    });
-  }
-  if (cone.coneSurfaceQuotient !== null) {
-    items.push({
-      label: t("coneSurfaceQuotient"),
-      value: formatMeasure(cone.coneSurfaceQuotient, 3),
-    });
-  }
-  if (cone.coneToFrictionSleeveDistance !== null) {
-    items.push({
-      label: t("coneToFrictionSleeveDistance"),
-      value: formatMeasure(cone.coneToFrictionSleeveDistance),
-    });
-  }
-  if (cone.frictionSleeveSurfaceArea !== null) {
-    items.push({
-      label: t("frictionSleeveSurfaceArea"),
-      value: formatMeasure(cone.frictionSleeveSurfaceArea),
-    });
-  }
-  if (cone.frictionSleeveSurfaceQuotient !== null) {
-    items.push({
-      label: t("frictionSleeveSurfaceQuotient"),
-      value: formatMeasure(cone.frictionSleeveSurfaceQuotient, 3),
-    });
+  for (const { key, digits } of CONE_DIMENSIONS) {
+    const value = cone[key];
+    if (value !== null) {
+      items.push({
+        label: t(key),
+        value: formatQuantity(value, CONE_UNITS[key], digits),
+      });
+    }
   }
 
   return items;
@@ -249,41 +211,20 @@ function getZeroLoadMeasurements(
   data: CPTData,
   t: TFunction,
 ): Array<HeaderItem> {
-  const items: Array<HeaderItem> = [];
-  const zlm =
-    data.conePenetrometerSurvey?.conePenetrometer?.zeroLoadMeasurement;
-
+  const zlm = data.conePenetrometerSurvey.conePenetrometer.zeroLoadMeasurement;
   if (!zlm) {
-    return items;
+    return [];
   }
 
-  const zlmKeys = [
-    "coneResistanceBefore",
-    "coneResistanceAfter",
-    "localFrictionBefore",
-    "localFrictionAfter",
-    "electricalConductivityBefore",
-    "electricalConductivityAfter",
-    "porePressureU1Before",
-    "porePressureU1After",
-    "porePressureU2Before",
-    "porePressureU2After",
-    "porePressureU3Before",
-    "porePressureU3After",
-    "inclinationEWBefore",
-    "inclinationEWAfter",
-    "inclinationNSBefore",
-    "inclinationNSAfter",
-    "inclinationResultantBefore",
-    "inclinationResultantAfter",
-  ] as const;
-
-  for (const key of zlmKeys) {
+  // Each quantity before and after the test, in the order BRO gives them.
+  const units = CONE_UNITS.zeroLoadMeasurement;
+  const items: Array<HeaderItem> = [];
+  for (const key of Object.keys(units) as Array<keyof typeof units>) {
     const value = zlm[key];
     if (value !== null) {
       items.push({
         label: t(key),
-        value: formatMeasure(value, 4),
+        value: formatQuantity(value, units[key], 4),
       });
     }
   }
@@ -292,81 +233,69 @@ function getZeroLoadMeasurements(
 }
 
 function getProcessingInfo(data: CPTData, t: TFunction): Array<HeaderItem> {
-  const items: Array<HeaderItem> = [];
   const survey = data.conePenetrometerSurvey;
-  const procedure = survey?.procedure;
+  const procedure = survey.procedure;
+  const finalProcessingDate = knownDate(survey.finalProcessingDate);
+  const items: Array<HeaderItem> = [];
 
-  if (survey?.finalProcessingDate) {
+  if (finalProcessingDate) {
     items.push({
       label: t("finalProcessingDate"),
-      value: formatDate(survey.finalProcessingDate),
+      value: formatDate(finalProcessingDate),
     });
   }
-  if (procedure?.signalProcessingPerformed) {
-    items.push({
+  items.push(
+    {
       label: t("signalProcessingPerformed"),
       value: formatIndication(procedure.signalProcessingPerformed, t),
-    });
-  }
-  if (procedure?.interruptionProcessingPerformed) {
-    items.push({
+    },
+    {
       label: t("interruptionProcessingPerformed"),
       value: formatIndication(procedure.interruptionProcessingPerformed, t),
-    });
-  }
-  if (procedure?.expertCorrectionPerformed) {
-    items.push({
+    },
+    {
       label: t("expertCorrectionPerformed"),
       value: formatIndication(procedure.expertCorrectionPerformed, t),
-    });
-  }
+    },
+  );
 
   return items;
 }
 
 function getMeasurementInfo(data: CPTData, t: TFunction): Array<HeaderItem> {
   const measurements = getMeasurements(data);
-  const test = data.conePenetrometerSurvey?.conePenetrationTest;
+  const test = data.conePenetrometerSurvey.conePenetrationTest;
   const items: Array<HeaderItem> = [
+    { label: t("numberOfMeasurements"), value: measurements.length },
     {
-      label: t("numberOfMeasurements"),
-      value: measurements.length,
+      label: t("measurementStartTime"),
+      value: formatDate(test.phenomenonTime.timePosition),
+    },
+    {
+      label: t("resultTime"),
+      value: formatDate(test.resultTime.timePosition),
     },
   ];
 
-  if (test?.phenomenonTime) {
-    items.push({
-      label: t("measurementStartTime"),
-      value: formatDate(test.phenomenonTime),
-    });
-  }
-  if (test?.resultTime) {
-    items.push({
-      label: t("resultTime"),
-      value: formatDate(test.resultTime),
-    });
-  }
-
-  if (measurements.length > 0) {
-    const firstRow = measurements[0];
-    const lastRow = measurements.at(-1);
-
+  const lengths = measurements
+    .map((row) => row.penetrationLength)
+    .filter((length) => length != null);
+  if (lengths.length > 0) {
     items.push({
       label: t("depthRange"),
-      value: `${firstRow?.penetrationLength.toFixed(2)} - ${lastRow?.penetrationLength.toFixed(2)} m`,
+      value: `${Math.min(...lengths).toFixed(2)} - ${Math.max(...lengths).toFixed(2)} m`,
     });
+  }
 
-    // The main columns present, by name
-    const availableColumns = SUMMARY_COLUMNS.filter(
-      (key) => firstRow?.[key] !== undefined,
-    ).map((key) => t(`cptColumn.${key}`));
-
-    if (availableColumns.length > 0) {
-      items.push({
-        label: t("availableColumns"),
-        value: availableColumns.join(", "),
-      });
-    }
+  // The main columns that have values
+  const availableColumns = SUMMARY_COLUMNS.filter((key) =>
+    measurements.some((row) => row[key] != null),
+  ).map((key) => t(`cptColumn.${key}`));
+  if (availableColumns.length > 0) {
+    items.push({
+      label: t("availableColumns"),
+      value: availableColumns.join(", "),
+    });
   }
 
   return items;

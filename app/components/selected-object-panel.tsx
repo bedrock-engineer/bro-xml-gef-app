@@ -144,8 +144,8 @@ export const SelectedObjectPanel = memo(function SelectedObjectPanel({
             data={file}
             baseFilename={baseFilename}
             analysis={file.boreholeSampleAnalysis}
-            groundwaterLevel={file.boring?.groundwaterLevel?.value ?? null}
-            surfaceNap={getSurfaceLevel(file)?.value ?? null}
+            groundwaterLevel={file.boring.groundwaterLevel}
+            surfaceNap={getSurfaceLevel(file)}
           />
           {file.boreholeSampleAnalysis && (
             <LaboratoryAnalysis

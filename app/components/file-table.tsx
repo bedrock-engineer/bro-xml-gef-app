@@ -87,7 +87,7 @@ export function FileTable({
   const rows: Array<FileRow> = useMemo(() => {
     return Object.entries(broData).map(([filename, data]) => {
       const reportDate = getReportDate(data);
-      const finalDepth = getFinalDepth(data)?.value ?? null;
+      const finalDepth = getFinalDepth(data);
       const format = getFormat(data);
       const regime = getQualityRegime(data);
       let qualityRegime: QualityRegime | null = null;

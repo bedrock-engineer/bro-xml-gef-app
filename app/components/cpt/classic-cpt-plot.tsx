@@ -3,7 +3,7 @@ import { scaleLinear, type ScaleLinear } from "d3-scale";
 import { line as d3Line } from "d3-shape";
 import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { CPTMeasurement } from "@bedrock-engineer/bro-xml-parser";
+import type { CPTMeasurement } from "~/types/bro-data";
 import type { ChartColumn, CPTChartRow } from "~/util/chart-axes";
 import { PlotDownloadButtons } from "~/components/plot-download-buttons";
 

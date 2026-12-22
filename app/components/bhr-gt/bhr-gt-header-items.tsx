@@ -1,3 +1,4 @@
+import { BHRGT_UNITS } from "@bedrock-engineer/bro-xml-parser";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { getUniqueDeterminationTypes } from "./determination-types";
@@ -16,10 +17,10 @@ import {
   formatCode,
   formatCodes,
   formatIndication,
-  formatMeasure,
+  formatQuantity,
   uniqueCodes,
 } from "~/util/format";
-import { formatDate } from "~/util/format-date";
+import { formatDate, knownDate } from "~/util/format-date";
 import { getLocationItems } from "~/util/location-info";
 import { getRegistrationItems } from "~/util/registration-info";
 import { formatKvkParty } from "~/util/bronhouders";
@@ -42,6 +43,9 @@ import {
 import { HeaderSections } from "~/components/header-section";
 import { CsvDownloadButton } from "~/components/csv-download-button";
 import { broToCsv } from "~/util/bro-csv";
+
+const BORING_UNITS = BHRGT_UNITS.boring;
+const SAMPLER_UNITS = BHRGT_UNITS.boring.sampledInterval.sampler;
 
 interface CompactBHRGTHeaderProps {
   filename: string;
@@ -86,7 +90,7 @@ export function CompactBHRGTHeader({
           datum={getVerticalDatum(data)}
         />
         <DepthRow label={t("finalBoreDepth")} depth={getFinalDepth(data)} />
-        <WaterLevelRow level={data.boring?.groundwaterLevel ?? null} />
+        <WaterLevelRow level={data.boring.groundwaterLevel} />
         {data.boreholeSampleAnalysis && (
           <HeaderRow label={t("laboratoryAnalysis")} value={t("available")} />
         )}
@@ -108,39 +112,45 @@ function getBHRGTSurveyInfo(data: BHRGTData, t: TFunction): Array<HeaderItem> {
       value: descriptionProcedure,
     });
   }
-  if (boring?.finalDepthBoring != null) {
-    items.push({
-      label: t("finalBoreDepth"),
-      value: formatMeasure(boring.finalDepthBoring, 2),
-    });
-  }
-  if (boring?.finalDepthSampling != null) {
+  items.push({
+    label: t("finalBoreDepth"),
+    value: formatQuantity(
+      boring.finalDepthBoring,
+      BORING_UNITS.finalDepthBoring,
+      2,
+    ),
+  });
+  if (boring.finalDepthSampling !== null) {
     items.push({
       label: t("finalSampleDepth"),
-      value: formatMeasure(boring.finalDepthSampling, 2),
+      value: formatQuantity(
+        boring.finalDepthSampling,
+        BORING_UNITS.finalDepthSampling,
+        2,
+      ),
     });
   }
-  if (boring?.groundwaterLevel != null) {
+  if (boring.groundwaterLevel !== null) {
     items.push({
       label: t("waterLevel"),
-      value: formatMeasure(boring.groundwaterLevel, 2),
+      value: formatQuantity(
+        boring.groundwaterLevel,
+        BORING_UNITS.groundwaterLevel,
+        2,
+      ),
     });
   }
-  if (boring?.rockReached != null) {
-    items.push({
+  items.push(
+    {
       label: t("rockReached"),
       value: formatIndication(boring.rockReached, t),
-    });
-  }
-  if (boring?.boreholeCompleted) {
-    items.push({
+    },
+    {
       label: t("boreholeCompleted"),
       value: formatIndication(boring.boreholeCompleted, t),
-    });
-  }
-  if (boring?.stopCriterion) {
-    items.push(codeItem(t("stopCriterion"), boring.stopCriterion));
-  }
+    },
+    codeItem(t("stopCriterion"), boring.stopCriterion),
+  );
 
   return items;
 }
@@ -148,11 +158,6 @@ function getBHRGTSurveyInfo(data: BHRGTData, t: TFunction): Array<HeaderItem> {
 function getBHRGTInfo(data: BHRGTData, t: TFunction): Array<HeaderItem> {
   const items: Array<HeaderItem> = [];
   const boring = data.boring;
-
-  if (!boring) {
-    return items;
-  }
-
   const boringProcedure = formatCodes(boring.boringProcedure);
   const boringTechnique = formatCodes(
     uniqueCodes(
@@ -160,17 +165,13 @@ function getBHRGTInfo(data: BHRGTData, t: TFunction): Array<HeaderItem> {
     ),
   );
 
-  if (boring.boringStartDate) {
-    items.push({
-      label: t("boringStartDate"),
-      value: formatDate(boring.boringStartDate),
-    });
+  const startDate = knownDate(boring.boringStartDate);
+  const endDate = knownDate(boring.boringEndDate);
+  if (startDate) {
+    items.push({ label: t("boringStartDate"), value: formatDate(startDate) });
   }
-  if (boring.boringEndDate) {
-    items.push({
-      label: t("boringEndDate"),
-      value: formatDate(boring.boringEndDate),
-    });
+  if (endDate) {
+    items.push({ label: t("boringEndDate"), value: formatDate(endDate) });
   }
   if (boringProcedure) {
     items.push({ label: t("boringProcedure"), value: boringProcedure });
@@ -178,12 +179,10 @@ function getBHRGTInfo(data: BHRGTData, t: TFunction): Array<HeaderItem> {
   if (boringTechnique) {
     items.push({ label: t("boringTechnique"), value: boringTechnique });
   }
-  if (boring.trajectoryExcavated !== null) {
-    items.push({
-      label: t("trajectoryExcavated"),
-      value: formatIndication(boring.trajectoryExcavated, t),
-    });
-  }
+  items.push({
+    label: t("trajectoryExcavated"),
+    value: formatIndication(boring.trajectoryExcavated, t),
+  });
   if (boring.subsurfaceContaminated !== null) {
     items.push({
       label: t("subsurfaceContaminated"),
@@ -205,18 +204,16 @@ function getSamplingInfo(data: BHRGTData, t: TFunction): Array<HeaderItem> {
   const boring = data.boring;
   // Sampling details are recorded per sampled interval; show the first
   // interval's, as the header summarises the borehole as a whole.
-  const interval = boring?.sampledInterval[0];
-  const sampler = boring?.sampledInterval.find(
+  const interval = boring.sampledInterval[0];
+  const sampler = boring.sampledInterval.find(
     (sampled) => sampled.sampler,
   )?.sampler;
   const continuouslySampled = getDescriptiveLog(data)?.continuouslySampled;
 
-  if (sampler?.samplerType) {
+  if (sampler) {
     items.push(codeItem(t("samplerType"), sampler.samplerType));
   }
-  if (boring?.samplingProcedure) {
-    items.push(codeItem(t("samplingProcedure"), boring.samplingProcedure));
-  }
+  items.push(codeItem(t("samplingProcedure"), boring.samplingProcedure));
   if (interval?.samplingMethod) {
     items.push(codeItem(t("samplingMethod"), interval.samplingMethod));
   }
@@ -243,13 +240,19 @@ function getSamplingInfo(data: BHRGTData, t: TFunction): Array<HeaderItem> {
   if (sampler.sampleContainerDiameter !== null) {
     items.push({
       label: t("sampleContainerDiameter"),
-      value: formatMeasure(sampler.sampleContainerDiameter),
+      value: formatQuantity(
+        sampler.sampleContainerDiameter,
+        SAMPLER_UNITS.sampleContainerDiameter,
+      ),
     });
   }
   if (sampler.sampleContainerLength !== null) {
     items.push({
       label: t("sampleContainerLength"),
-      value: formatMeasure(sampler.sampleContainerLength),
+      value: formatQuantity(
+        sampler.sampleContainerLength,
+        SAMPLER_UNITS.sampleContainerLength,
+      ),
     });
   }
   if (sampler.pistonPresent !== null) {
@@ -285,19 +288,25 @@ function getSamplingInfo(data: BHRGTData, t: TFunction): Array<HeaderItem> {
   if (sampler.cuttingShoeInsideDiameter !== null) {
     items.push({
       label: t("cuttingShoeInsideDiameter"),
-      value: formatMeasure(sampler.cuttingShoeInsideDiameter),
+      value: formatQuantity(
+        sampler.cuttingShoeInsideDiameter,
+        SAMPLER_UNITS.cuttingShoeInsideDiameter,
+      ),
     });
   }
   if (sampler.cuttingShoeOutsideDiameter !== null) {
     items.push({
       label: t("cuttingShoeOutsideDiameter"),
-      value: formatMeasure(sampler.cuttingShoeOutsideDiameter),
+      value: formatQuantity(
+        sampler.cuttingShoeOutsideDiameter,
+        SAMPLER_UNITS.cuttingShoeOutsideDiameter,
+      ),
     });
   }
   if (sampler.taperAngle !== null) {
     items.push({
       label: t("taperAngle"),
-      value: formatMeasure(sampler.taperAngle),
+      value: formatQuantity(sampler.taperAngle, SAMPLER_UNITS.taperAngle),
     });
   }
 
@@ -315,10 +324,11 @@ function getDescriptionInfo(data: BHRGTData, t: TFunction): Array<HeaderItem> {
   if (log?.descriptionLocation) {
     items.push(codeItem(t("descriptionLocation"), log.descriptionLocation));
   }
-  if (description?.descriptionReportDate) {
+  const descriptionReportDate = knownDate(description?.descriptionReportDate);
+  if (descriptionReportDate) {
     items.push({
       label: t("descriptionReportDate"),
-      value: formatDate(description.descriptionReportDate),
+      value: formatDate(descriptionReportDate),
     });
   }
   if (log?.describedMaterial) {
@@ -346,20 +356,12 @@ function getDescriptionInfo(data: BHRGTData, t: TFunction): Array<HeaderItem> {
 }
 
 function getSurveyContext(data: BHRGTData, t: TFunction): Array<HeaderItem> {
-  const items: Array<HeaderItem> = [];
-
-  if (data.deliveryContext) {
-    items.push(codeItem(t("deliveryContext"), data.deliveryContext));
-  }
-  if (data.surveyPurpose) {
-    items.push(codeItem(t("surveyPurpose"), data.surveyPurpose));
-  }
-  if (data.discipline) {
-    items.push(codeItem(t("discipline"), data.discipline));
-  }
-  if (data.surveyProcedure) {
-    items.push(codeItem(t("surveyProcedure"), data.surveyProcedure));
-  }
+  const items: Array<HeaderItem> = [
+    codeItem(t("deliveryContext"), data.deliveryContext),
+    codeItem(t("surveyPurpose"), data.surveyPurpose),
+    codeItem(t("discipline"), data.discipline),
+    codeItem(t("surveyProcedure"), data.surveyProcedure),
+  ];
   if (data.siteCharacteristicDetermined !== null) {
     items.push({
       label: t("siteCharacteristicDetermined"),
@@ -390,7 +392,11 @@ function getSiteCharacteristics(
   if (mud?.thickness != null) {
     items.push({
       label: t("fluidMudLayerThickness"),
-      value: formatMeasure(mud.thickness, 2),
+      value: formatQuantity(
+        mud.thickness,
+        BHRGT_UNITS.fluidMudLayer.thickness,
+        2,
+      ),
     });
   }
   if (mud?.colour) {
@@ -421,19 +427,19 @@ function getIntervalData(data: BHRGTData, t: TFunction): Array<HeaderItem> {
   const boring = data.boring;
   const notDescribed = getDescriptiveLog(data)?.notDescribedInterval ?? [];
 
-  if (boring && boring.boredInterval.length > 0) {
+  if (boring.boredInterval.length > 0) {
     items.push({
       label: t("boredIntervals"),
       value: boring.boredInterval.length,
     });
   }
-  if (boring && boring.sampledInterval.length > 0) {
+  if (boring.sampledInterval.length > 0) {
     items.push({
       label: t("sampledIntervals"),
       value: boring.sampledInterval.length,
     });
   }
-  if (boring && boring.completedInterval.length > 0) {
+  if (boring.completedInterval.length > 0) {
     items.push({
       label: t("completedIntervals"),
       value: boring.completedInterval.length,
@@ -452,20 +458,16 @@ function getIntervalData(data: BHRGTData, t: TFunction): Array<HeaderItem> {
 function getRegistrationInfo(data: BHRGTData, t: TFunction): Array<HeaderItem> {
   const items: Array<HeaderItem> = getRegistrationItems(data, t);
 
-  if (data.reportHistory) {
-    const report = data.reportHistory;
-    if (report.reportStartDate) {
-      items.push({
-        label: t("reportStartDate"),
-        value: formatDate(report.reportStartDate),
-      });
-    }
-    if (report.reportEndDate) {
-      items.push({
-        label: t("reportEndDate"),
-        value: formatDate(report.reportEndDate),
-      });
-    }
+  const reportStartDate = knownDate(data.reportHistory.reportStartDate);
+  const reportEndDate = knownDate(data.reportHistory.reportEndDate);
+  if (reportStartDate) {
+    items.push({
+      label: t("reportStartDate"),
+      value: formatDate(reportStartDate),
+    });
+  }
+  if (reportEndDate) {
+    items.push({ label: t("reportEndDate"), value: formatDate(reportEndDate) });
   }
 
   return items;
@@ -529,9 +531,7 @@ function getBHRGTAnalysisInfo(
     });
   }
 
-  if (analysis.analysisProcedure) {
-    items.push(codeItem(t("analysisProcedure"), analysis.analysisProcedure));
-  }
+  items.push(codeItem(t("analysisProcedure"), analysis.analysisProcedure));
 
   if (analysis.analysisOperator?.chamberOfCommerceNumber) {
     items.push({

@@ -7,6 +7,8 @@
 import { extent } from "d3-array";
 import { scaleLinear } from "d3-scale";
 import type { TFunction } from "i18next";
+import { CPT_UNITS } from "@bedrock-engineer/bro-xml-parser";
+import { formatUom } from "~/util/format";
 import {
   type AnyCPTData,
   type CPTMeasurement,
@@ -50,17 +52,17 @@ interface ChartAxes {
 }
 
 /**
- * CPT measurement field metadata
+ * How each CPT column is charted. The unit is BRO's for the column (the
+ * parser's `CPT_UNITS`); GEF files are converted to BRO's columns and units.
  *
  * Fixed domains follow Dutch CPT plotting conventions (GEF/NEN-EN-ISO 22476-1
  * era charts): qc on 0–30 MPa, fs on 0–0.3 MPa, Rf on 0–10 %, etc. Values that
  * exceed these ranges are clipped when fixed domains are enabled — the point
  * of the fixed range is comparability between soundings, not full coverage.
  */
-const CPT_COLUMN_METADATA: Record<
+const CPT_COLUMN_CHARTING: Record<
   keyof CPTChartRow,
   {
-    unit: string;
     fixedDomain?: [number, number];
     increasesUpward?: boolean;
     /** 0 °C is no origin for ground temperature, which sits around 10–12 °C;
@@ -68,61 +70,65 @@ const CPT_COLUMN_METADATA: Record<
     noZeroAnchor?: boolean;
   }
 > = {
-  penetrationLength: { unit: "m" },
-  depth: { unit: "m" },
-  elevationNAP: { unit: "m", increasesUpward: true },
-  elapsedTime: { unit: "s" },
-  coneResistance: { unit: "MPa", fixedDomain: [0, 60] },
-  correctedConeResistance: { unit: "MPa", fixedDomain: [0, 60] },
-  netConeResistance: { unit: "MPa", fixedDomain: [0, 60] },
-  localFriction: { unit: "MPa", fixedDomain: [0, 0.3] },
-  frictionRatio: { unit: "%", fixedDomain: [0, 10] },
-  porePressureU1: { unit: "MPa", fixedDomain: [-0.1, 1] },
-  porePressureU2: { unit: "MPa", fixedDomain: [-0.1, 1] },
-  porePressureU3: { unit: "MPa", fixedDomain: [-0.1, 1] },
-  poreRatio: { unit: "-", fixedDomain: [-0.2, 1.2] },
-  inclinationX: { unit: "°", fixedDomain: [-15, 15] },
-  inclinationY: { unit: "°", fixedDomain: [-15, 15] },
-  inclinationEW: { unit: "°", fixedDomain: [-15, 15] },
-  inclinationNS: { unit: "°", fixedDomain: [-15, 15] },
-  inclinationResultant: { unit: "°", fixedDomain: [0, 15] },
-  magneticFieldStrengthX: { unit: "nT", fixedDomain: [-50_000, 50_000] },
-  magneticFieldStrengthY: { unit: "nT", fixedDomain: [-50_000, 50_000] },
-  magneticFieldStrengthZ: { unit: "nT", fixedDomain: [-50_000, 50_000] },
-  magneticFieldStrengthTotal: { unit: "nT", fixedDomain: [0, 75_000] },
-  magneticInclination: { unit: "°", fixedDomain: [0, 90] },
-  magneticDeclination: { unit: "°", fixedDomain: [-30, 30] },
-  // S/m in both BRO and GEF. Fresh-water sand is ~0.01, seawater ~5
-  electricalConductivity: { unit: "S/m", fixedDomain: [0, 5] },
-  temperature: { unit: "°C", fixedDomain: [0, 25], noZeroAnchor: true },
+  penetrationLength: {},
+  depth: {},
+  elevationNAP: { increasesUpward: true },
+  elapsedTime: {},
+  coneResistance: { fixedDomain: [0, 60] },
+  correctedConeResistance: { fixedDomain: [0, 60] },
+  netConeResistance: { fixedDomain: [0, 60] },
+  localFriction: { fixedDomain: [0, 0.3] },
+  frictionRatio: { fixedDomain: [0, 10] },
+  porePressureU1: { fixedDomain: [-0.1, 1] },
+  porePressureU2: { fixedDomain: [-0.1, 1] },
+  porePressureU3: { fixedDomain: [-0.1, 1] },
+  poreRatio: { fixedDomain: [-0.2, 1.2] },
+  inclinationX: { fixedDomain: [-15, 15] },
+  inclinationY: { fixedDomain: [-15, 15] },
+  inclinationEW: { fixedDomain: [-15, 15] },
+  inclinationNS: { fixedDomain: [-15, 15] },
+  inclinationResultant: { fixedDomain: [0, 15] },
+  magneticFieldStrengthX: { fixedDomain: [-50_000, 50_000] },
+  magneticFieldStrengthY: { fixedDomain: [-50_000, 50_000] },
+  magneticFieldStrengthZ: { fixedDomain: [-50_000, 50_000] },
+  magneticFieldStrengthTotal: { fixedDomain: [0, 75_000] },
+  magneticInclination: { fixedDomain: [0, 90] },
+  magneticDeclination: { fixedDomain: [-30, 30] },
+  // Fresh-water sand is ~0.01 S/m, seawater ~5
+  electricalConductivity: { fixedDomain: [0, 5] },
+  temperature: { fixedDomain: [0, 25], noZeroAnchor: true },
 };
 
+const CPT_ROW_UNITS =
+  CPT_UNITS.conePenetrometerSurvey.conePenetrationTest.cptResult;
+
+/** The display unit of a column; elevation w.r.t. NAP is derived, in metres. */
+function columnUnit(key: keyof CPTChartRow): string {
+  return key === "elevationNAP" ? "m" : (formatUom(CPT_ROW_UNITS[key]) ?? "-");
+}
+
 /**
- * Get available columns from CPT measurement data
+ * The columns that have values in the measurement data
  */
 function getAvailableColumns(
   data: Array<CPTChartRow>,
   t: TFunction,
-  surfaceNap: number | undefined,
+  surfaceNap: number | null,
 ): Array<ChartColumn> {
-  const firstRow = data[0];
-  if (!firstRow) {
-    return [];
-  }
-
   const columns: Array<ChartColumn> = [];
 
-  for (const [key, meta] of Object.entries(CPT_COLUMN_METADATA)) {
-    const fieldKey = key as keyof CPTChartRow;
-    // Check if the field exists and has non-null values in the data
-    if (firstRow[fieldKey] !== undefined) {
+  for (const key of Object.keys(CPT_COLUMN_CHARTING) as Array<
+    keyof CPTChartRow
+  >) {
+    const charting = CPT_COLUMN_CHARTING[key];
+    if (data.some((row) => row[key] != null)) {
       columns.push({
-        key: fieldKey,
-        unit: meta.unit,
-        name: t(`cptColumn.${fieldKey}`),
-        fixedDomain: meta.fixedDomain,
-        increasesUpward: meta.increasesUpward,
-        anchor: columnAnchor(fieldKey, meta.noZeroAnchor, surfaceNap),
+        key,
+        unit: columnUnit(key),
+        name: t(`cptColumn.${key}`),
+        fixedDomain: charting.fixedDomain,
+        increasesUpward: charting.increasesUpward,
+        anchor: columnAnchor(key, charting.noZeroAnchor, surfaceNap),
       });
     }
   }
@@ -133,10 +139,10 @@ function getAvailableColumns(
 function columnAnchor(
   key: keyof CPTChartRow,
   noZeroAnchor: boolean | undefined,
-  surfaceNap: number | undefined,
+  surfaceNap: number | null,
 ): number | undefined {
   if (key === "elevationNAP") {
-    return surfaceNap;
+    return surfaceNap ?? undefined;
   }
   return noZeroAnchor ? undefined : 0;
 }
@@ -150,13 +156,14 @@ function columnAnchor(
  */
 function withElevationNAP(cptData: AnyCPTData): Array<CPTChartRow> {
   const measurements = getMeasurements(cptData);
-  const offset = getSurfaceLevel(cptData)?.value;
-  if (offset == null || getVerticalDatum(cptData)?.toUpperCase() !== "NAP") {
+  const offset = getSurfaceLevel(cptData);
+  if (offset === null || getVerticalDatum(cptData)?.toUpperCase() !== "NAP") {
     return measurements;
   }
 
-  const depthKey =
-    measurements[0]?.depth === undefined ? "penetrationLength" : "depth";
+  const depthKey = measurements.some((row) => row.depth != null)
+    ? "depth"
+    : "penetrationLength";
 
   return measurements.map((row) => {
     const depth = row[depthKey];
@@ -176,7 +183,7 @@ export function detectChartAxes(cptData: AnyCPTData, t: TFunction): ChartAxes {
   const availableColumns = getAvailableColumns(
     data,
     t,
-    getSurfaceLevel(cptData)?.value,
+    getSurfaceLevel(cptData),
   );
 
   // Y-axis options: depth-related columns

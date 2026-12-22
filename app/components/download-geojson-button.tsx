@@ -35,7 +35,7 @@ function createGeoJSON(
     if (!wgs84) {
       continue;
     }
-    const finalDepth = getFinalDepth(data)?.value ?? null;
+    const finalDepth = getFinalDepth(data);
     const reportDate = getReportDate(data);
 
     features.push({
@@ -51,7 +51,7 @@ function createGeoJSON(
         fileType: getFileType(data),
         qualityRegime: getQualityRegime(data),
         reportDate: reportDate ? formatDate(reportDate) : null,
-        surfaceElevation: getSurfaceLevel(data)?.value ?? null,
+        surfaceElevation: getSurfaceLevel(data),
         verticalDatum: getVerticalDatum(data),
         coordinateSystem: location.epsg,
         easting: location.x,

@@ -23,7 +23,7 @@ import type { Locale } from "~/site/site-config";
 import { useLocale } from "~/site/use-site";
 import type { GefFile } from "~/types/gef";
 import type { HeaderItem, HeaderSection } from "~/types/header-types";
-import { formatMeasure } from "~/util/format";
+import { formatMetres } from "~/util/format";
 
 /** Up to three decimals, trailing zeros dropped */
 function formatNumber(value: number): string {
@@ -509,8 +509,8 @@ function parentItems(file: GefFile, t: TFunction): Array<HeaderItem> {
   if (parent?.reference) {
     items.push({ label: t("parentCpt"), value: parent.reference });
   }
-  if (depth) {
-    items.push({ label: t("dissipationDepth"), value: formatMeasure(depth) });
+  if (depth !== null) {
+    items.push({ label: t("dissipationDepth"), value: formatMetres(depth) });
   }
   return items;
 }

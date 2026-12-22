@@ -1,11 +1,16 @@
-import type { Coded, Measure } from "@bedrock-engineer/bro-xml-parser";
+import {
+  BHRG_UNITS,
+  BHRGT_UNITS,
+  type BHRG,
+  type BHRGT,
+} from "@bedrock-engineer/bro-xml-parser";
 import * as Plot from "@observablehq/plot";
 import { useFeatureFlagEnabled } from "~/util/analytics";
 import { max } from "d3-array";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { BHRGData, BHRGTData } from "~/types/bro-data";
-import { formatCode, formatMeasure } from "~/util/format";
+import { type BHRGData, type BHRGTData, isBHRGTData } from "~/types/bro-data";
+import { formatCode, formatQuantity } from "~/util/format";
 import {
   createWatermarkMark,
   type TranslateFunction,
@@ -21,19 +26,12 @@ const FEATURE_FLAG = "bore-interval-coverage";
 /** Half-width of a lane column in x-units (lanes are one unit apart). */
 const LANE_HALF_WIDTH = 0.3;
 
-// The interval lists differ slightly per borehole type (e.g. analysisType is
-// BHR-GT only); this structural type covers the fields any lane may show.
-interface IntervalFields {
-  beginDepth?: Measure | null;
-  endDepth?: Measure | null;
-  boringTechnique?: Coded | null;
-  boredDiameter?: Measure | null;
-  samplingMethod?: Coded | null;
-  samplingQuality?: Coded | null;
-  diameterPermanentCasing?: Measure | null;
-  noDescriptionReason?: Coded | null;
-  analysisType?: Coded | null;
-  sampleQuality?: Coded | null;
+/** An interval along the borehole; BHR-G leaves its depths optional. */
+interface DepthInterval {
+  /** In m. */
+  beginDepth: number | null;
+  /** In m. */
+  endDepth: number | null;
 }
 
 interface CoverageInterval {
@@ -45,17 +43,19 @@ interface CoverageInterval {
 interface CoverageLane {
   label: string;
   color: string;
+  /** BRO's unit code for the depths of the lane's intervals */
+  depthUnit: string;
   intervals: Array<CoverageInterval>;
 }
 
-function toIntervals(
-  list: ReadonlyArray<IntervalFields>,
-  details: (interval: IntervalFields) => Array<string | null>,
+function toIntervals<T extends DepthInterval>(
+  list: ReadonlyArray<T>,
+  details: (interval: T) => Array<string | null>,
 ): Array<CoverageInterval> {
   const intervals: Array<CoverageInterval> = [];
   for (const interval of list) {
-    const top = interval.beginDepth?.value ?? null;
-    const bottom = interval.endDepth?.value ?? null;
+    const top = interval.beginDepth;
+    const bottom = interval.endDepth;
     if (top === null || bottom === null) {
       continue;
     }
@@ -74,27 +74,31 @@ function buildLanes(
   data: BHRGTData | BHRGData,
   t: TranslateFunction,
 ): Array<CoverageLane> {
+  const units = isBHRGTData(data) ? BHRGT_UNITS : BHRG_UNITS;
   const boring = data.boring;
   const logs = data.boreholeSampleDescription?.descriptiveBoreholeLog ?? [];
-  const notDescribed = logs.flatMap((log) =>
-    "notDescribedInterval" in log ? log.notDescribedInterval : [],
-  );
+  const notDescribed = logs.flatMap((log) => log.notDescribedInterval);
+  const investigated: ReadonlyArray<
+    BHRG.InvestigatedInterval | BHRGT.InvestigatedInterval
+  > = data.boreholeSampleAnalysis?.investigatedInterval ?? [];
 
   const lanes: Array<CoverageLane> = [
     {
       label: t("laneBored"),
       color: "#64748b", // slate-500
-      intervals: toIntervals(boring?.boredInterval ?? [], (interval) => [
+      depthUnit: units.boring.boredInterval.beginDepth,
+      intervals: toIntervals(boring.boredInterval, (interval) => [
         formatCode(interval.boringTechnique),
         interval.boredDiameter == null
           ? null
-          : `Ø ${formatMeasure(interval.boredDiameter)}`,
+          : `Ø ${formatQuantity(interval.boredDiameter, units.boring.boredInterval.boredDiameter)}`,
       ]),
     },
     {
       label: t("laneSampled"),
       color: "#16a34a", // green-600
-      intervals: toIntervals(boring?.sampledInterval ?? [], (interval) => [
+      depthUnit: units.boring.sampledInterval.beginDepth,
+      intervals: toIntervals(boring.sampledInterval, (interval) => [
         formatCode(interval.samplingMethod),
         formatCode(interval.samplingQuality),
       ]),
@@ -102,15 +106,19 @@ function buildLanes(
     {
       label: t("laneCompleted"),
       color: "#9333ea", // purple-600
-      intervals: toIntervals(boring?.completedInterval ?? [], (interval) => [
+      depthUnit: units.boring.completedInterval.beginDepth,
+      intervals: toIntervals(boring.completedInterval, (interval) => [
         interval.diameterPermanentCasing == null
           ? null
-          : `Ø ${formatMeasure(interval.diameterPermanentCasing)}`,
+          : `Ø ${formatQuantity(interval.diameterPermanentCasing, units.boring.completedInterval.diameterPermanentCasing)}`,
       ]),
     },
     {
       label: t("laneNotDescribed"),
       color: "#dc2626", // red-600
+      depthUnit:
+        units.boreholeSampleDescription.descriptiveBoreholeLog
+          .notDescribedInterval.beginDepth,
       intervals: toIntervals(notDescribed, (interval) => [
         formatCode(interval.noDescriptionReason),
       ]),
@@ -118,13 +126,12 @@ function buildLanes(
     {
       label: t("laneInvestigated"),
       color: "#d97706", // amber-600
-      intervals: toIntervals(
-        data.boreholeSampleAnalysis?.investigatedInterval ?? [],
-        (interval) => [
-          formatCode(interval.analysisType),
-          formatCode(interval.sampleQuality),
-        ],
-      ),
+      depthUnit: units.boreholeSampleAnalysis.investigatedInterval.beginDepth,
+      intervals: toIntervals(investigated, (interval) => [
+        // BHR-G intervals have no analysis type
+        "analysisType" in interval ? formatCode(interval.analysisType) : null,
+        formatCode(interval.sampleQuality),
+      ]),
     },
   ];
 
@@ -154,7 +161,7 @@ function buildCoveragePlot(
       y2: interval.bottom,
       color: lane.color,
       title: [
-        `${lane.label}: ${interval.top.toFixed(2)} – ${interval.bottom.toFixed(2)} m`,
+        `${lane.label}: ${interval.top.toFixed(2)} – ${formatQuantity(interval.bottom, lane.depthUnit, 2)}`,
         ...interval.details,
       ].join("\n"),
     })),

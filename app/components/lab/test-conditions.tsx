@@ -1,8 +1,8 @@
-import type { Coded, Measure } from "@bedrock-engineer/bro-xml-parser";
+import type { Coded } from "@bedrock-engineer/bro-xml-parser";
 import type { TFunction } from "i18next";
 import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { formatCodes, formatIndication, formatMeasure } from "~/util/format";
+import { formatCodes, formatIndication, formatQuantity } from "~/util/format";
 import { CodeValue } from "~/components/code-value";
 
 export interface ConditionRow {
@@ -36,15 +36,18 @@ export function booleanRow(
   return value == null ? null : { label, value: formatIndication(value, t) };
 }
 
-/** Row for a measured value, shown with the unit the XML declares. */
-export function measureRow(
+/**
+ * Row for a number in the unit BRO fixes for its field (`uom`, a BRO unit code
+ * such as "kPa"), null when absent.
+ */
+export function quantityRow(
   label: string,
-  measure: Measure | null | undefined,
+  value: number | null | undefined,
+  uom: string,
   fractionDigits?: number,
 ): ConditionRow | null {
-  return measure == null
-    ? null
-    : { label, value: formatMeasure(measure, fractionDigits) };
+  const formatted = formatQuantity(value, uom, fractionDigits);
+  return formatted === null ? null : { label, value: formatted };
 }
 
 /** A row that may be absent: conditional expressions can yield null/false. */

@@ -83,9 +83,7 @@ export default function GefFileView({
             }
             surfaceNap={
               // The NAP toggle needs a NAP surface level (not e.g. Belgian TAW)
-              getVerticalDatum(file) === "NAP"
-                ? (getSurfaceLevel(file)?.value ?? null)
-                : null
+              getVerticalDatum(file) === "NAP" ? getSurfaceLevel(file) : null
             }
             baseFilename={baseFilename}
           />

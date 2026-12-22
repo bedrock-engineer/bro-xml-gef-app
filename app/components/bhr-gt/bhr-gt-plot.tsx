@@ -2,7 +2,7 @@ import { analytics } from "~/util/analytics";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl } from "~/components/segmented-control";
-import type { BoreholeSampleAnalysis } from "@bedrock-engineer/bro-xml-parser";
+import type { BHRGT } from "@bedrock-engineer/bro-xml-parser";
 import type { BHRGTData } from "~/types/bro-data";
 import { getLayers } from "~/types/bro-data";
 import { LogSelector, useLogSelection } from "~/components/bore-log";
@@ -32,7 +32,7 @@ import { bhrgtLithology, collectSoilLegend } from "~/util/bro-lithology";
 interface BhrgtPlotProps {
   data: BHRGTData;
   baseFilename: string;
-  analysis?: BoreholeSampleAnalysis;
+  analysis?: BHRGT.BoreholeSampleAnalysis | null;
   /** Groundwater depth during drilling (m below surface) */
   groundwaterLevel?: number | null;
   /** Surface elevation (m NAP), enables the m-NAP depth-axis toggle. */
@@ -52,7 +52,9 @@ export function BHRGTPlot({
 }: BhrgtPlotProps) {
   const { t } = useTranslation();
   const [napMode, setNapMode] = useState(false);
-  const [tableLayout, setTableLayout] = useState<DetailsTableLayout>("scaled");
+  const [tableLayout, setTableLayout] = useState<DetailsTableLayout | "hidden">(
+    "scaled",
+  );
   const { logs, activeLogIndex, setLogIndex, depthRange } =
     useLogSelection(data);
   const layers = getLayers(data, activeLogIndex);
@@ -62,24 +64,16 @@ export function BHRGTPlot({
   const sampleLines: Array<SampleLine> = useMemo(() => {
     const sampleLines: Array<SampleLine> = [];
 
-    if (analysis?.investigatedInterval) {
-      for (const [
-        intervalIndex,
-        interval,
-      ] of analysis.investigatedInterval.entries()) {
-        // A sample line is drawn between two depths; skip intervals lacking either.
-        if (interval.beginDepth == null || interval.endDepth == null) {
-          continue;
-        }
-        const categories = getLabTestCategories(interval);
-        for (const category of categories) {
-          sampleLines.push({
-            beginDepth: interval.beginDepth.value,
-            endDepth: interval.endDepth.value,
-            category,
-            intervalIndex,
-          });
-        }
+    for (const [intervalIndex, interval] of (
+      analysis?.investigatedInterval ?? []
+    ).entries()) {
+      for (const category of getLabTestCategories(interval)) {
+        sampleLines.push({
+          beginDepth: interval.beginDepth,
+          endDepth: interval.endDepth,
+          category,
+          intervalIndex,
+        });
       }
     }
 
@@ -115,27 +109,11 @@ export function BHRGTPlot({
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle>{t("boreLog")}</CardTitle>
-        <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl
-            aria-label={t("tableLayout")}
-            value={tableLayout}
-            onChange={(layout) => {
-              analytics.capture("chart_option_changed", {
-                chart: "bhr_gt",
-                option: "table_layout",
-                value: layout,
-              });
-              setTableLayout(layout);
-            }}
-            options={[
-              { value: "scaled", label: t("tableLayoutScaled") },
-              { value: "rows", label: t("tableLayoutRows") },
-            ]}
-          />
-
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {canShowNap && (
             <SegmentedControl
               aria-label={t("verticalReference")}
+              label={t("depth")}
               value={napMode ? "nap" : "mv"}
               onChange={(reference) => {
                 analytics.capture("chart_option_changed", {
@@ -151,6 +129,25 @@ export function BHRGTPlot({
               ]}
             />
           )}
+
+          <SegmentedControl
+            aria-label={t("tableLayout")}
+            label={t("detailsTable")}
+            value={tableLayout}
+            onChange={(layout) => {
+              analytics.capture("chart_option_changed", {
+                chart: "bhr_gt",
+                option: "table_layout",
+                value: layout,
+              });
+              setTableLayout(layout);
+            }}
+            options={[
+              { value: "scaled", label: t("tableLayoutScaled") },
+              { value: "rows", label: t("tableLayoutRows") },
+              { value: "hidden", label: t("tableLayoutHidden") },
+            ]}
+          />
         </div>
       </div>
 
@@ -167,10 +164,12 @@ export function BHRGTPlot({
         }}
       />
 
-      <div className="flex flex-wrap items-start justify-center gap-2">
+      {/* No wrapping: the table reads the chart's depths, so it must stay
+          beside it. */}
+      <div className="flex items-start justify-center gap-2">
         {/* Spacer matches the table's header band so the chart's flush plot
             frame lines up with the table body on the same depths. */}
-        <div className="flex flex-col">
+        <div className="flex shrink-0 flex-col">
           <div
             className="flex items-end px-1 pbe-0.5 text-[10px] font-semibold text-gray-11"
             style={{ height: DETAILS_HEADER_HEIGHT }}
@@ -198,16 +197,18 @@ export function BHRGTPlot({
 
         {/* On narrow screens the table scrolls sideways within its own box
             rather than widening the page. */}
-        <div className="scroll-fade-x max-w-full">
-          <BhrgtDetailsTable
-            layers={layers}
-            height={height}
-            depthRange={depthRange}
-            surfaceNap={surfaceNap}
-            napMode={napMode}
-            layout={tableLayout}
-          />
-        </div>
+        {tableLayout !== "hidden" && (
+          <div className="scroll-fade-x min-w-0">
+            <BhrgtDetailsTable
+              layers={layers}
+              height={height}
+              depthRange={depthRange}
+              surfaceNap={surfaceNap}
+              napMode={napMode}
+              layout={tableLayout}
+            />
+          </div>
+        )}
       </div>
 
       {/* Soil type legend */}

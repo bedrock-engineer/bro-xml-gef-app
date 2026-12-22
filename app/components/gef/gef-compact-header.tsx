@@ -108,8 +108,8 @@ function TypeSpecificRows({ file }: { file: GefFile }) {
         <>
           <WaterLevelRow
             level={
-              waterLevel
-                ? { value: waterLevel.value, uom: waterLevel.unit || "m" }
+              waterLevel && (waterLevel.unit === "m" || !waterLevel.unit)
+                ? waterLevel.value
                 : null
             }
           />

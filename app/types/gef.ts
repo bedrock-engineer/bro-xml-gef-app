@@ -5,14 +5,13 @@ import type {
   GefData,
   GefDissData,
 } from "@bedrock-engineer/gef-parser";
+import type { Location } from "@bedrock-engineer/bro-xml-parser";
 import type {
   CPTMeasurement,
-  DissipationMeasurement,
+  DissipationRow,
   DissipationTest,
-  Location,
-  Measure,
-} from "@bedrock-engineer/bro-xml-parser";
-import type { LoadedData } from "./bro-data";
+  LoadedData,
+} from "./bro-data";
 
 /**
  * A CPT loaded from a GEF file. The parsed GEF stays available as `gef` for
@@ -120,8 +119,7 @@ function toCptMeasurements(gef: GefCptData): Array<CPTMeasurement> {
     };
     for (const [columnName, field] of fields) {
       if (field !== "penetrationLength") {
-        (measurement as unknown as Record<string, number | null>)[field] =
-          numeric(row[columnName]);
+        measurement[field] = numeric(row[columnName]);
       }
     }
     measurements.push(measurement);
@@ -130,9 +128,7 @@ function toCptMeasurements(gef: GefCptData): Array<CPTMeasurement> {
 }
 
 /** GEF-DISS column quantity numbers (GEF-CPT-Report spec) */
-const DISS_QUANTITY_TO_FIELD: Partial<
-  Record<number, keyof DissipationMeasurement>
-> = {
+const DISS_QUANTITY_TO_FIELD: Partial<Record<number, keyof DissipationRow>> = {
   2: "coneResistance",
   5: "porePressureU1",
   6: "porePressureU2",
@@ -145,10 +141,8 @@ const DISS_QUANTITY_TO_FIELD: Partial<
  * time are dropped. The test depth is the parent CPT reference's depth.
  */
 function toDissipationTest(gef: GefDissData): DissipationTest {
-  const fields: Array<
-    [columnName: string, field: keyof DissipationMeasurement]
-  > = [];
-  const taken = new Set<keyof DissipationMeasurement>();
+  const fields: Array<[columnName: string, field: keyof DissipationRow]> = [];
+  const taken = new Set<keyof DissipationRow>();
   for (const column of gef.columnInfo) {
     const field = DISS_QUANTITY_TO_FIELD[column.quantityNumber];
     if (field !== undefined && !taken.has(field)) {
@@ -157,45 +151,43 @@ function toDissipationTest(gef: GefDissData): DissipationTest {
     }
   }
 
-  const measurements: Array<DissipationMeasurement> = [];
+  const disResult: Array<DissipationRow> = [];
   for (const row of gef.data) {
-    const measurement: DissipationMeasurement = {
-      elapsedTime: Number.NaN,
+    const record: DissipationRow = {
+      elapsedTime: null,
       coneResistance: null,
       porePressureU1: null,
       porePressureU2: null,
       porePressureU3: null,
     };
     for (const [columnName, field] of fields) {
-      const value = numeric(row[columnName]);
-      if (field === "elapsedTime") {
-        measurement.elapsedTime = value ?? Number.NaN;
-      } else {
-        measurement[field] = value;
-      }
+      record[field] = numeric(row[columnName]);
     }
-    if (Number.isFinite(measurement.elapsedTime)) {
-      measurements.push(measurement);
+    if (record.elapsedTime !== null) {
+      disResult.push(record);
     }
   }
 
+  const startDate = gef.processed.startDate;
   return {
     penetrationLength: getGefDissDepth(gef),
-    phenomenonTime: gef.processed.startDate ?? null,
-    measurements,
+    phenomenonTime: startDate ? { timePosition: startDate } : null,
+    disResult,
   };
 }
 
 /**
- * Depth of a dissipation test, from its parent CPT reference. Files spell the
- * unit out in various ways ("m", "m (meter)"); only the symbol is kept.
+ * Depth of a dissipation test in metres, from its parent CPT reference. Files
+ * spell the unit out in various ways ("m", "m (meter)"); a depth in another unit
+ * is left out.
  */
-function getGefDissDepth(gef: GefDissData): Measure | null {
+function getGefDissDepth(gef: GefDissData): number | null {
   const { parent } = gef.processed;
   if (parent?.value === undefined) {
     return null;
   }
-  return { value: parent.value, uom: parent.unit?.split(" ")[0] ?? "m" };
+  const unit = parent.unit?.split(" ")[0] ?? "m";
+  return unit === "m" ? parent.value : null;
 }
 
 /** Parse a GEF file (CPT, borehole or dissipation test). */
@@ -310,10 +302,10 @@ export function getGefFinalDepth(data: GefFile): number | null {
   }
 }
 
-function deepest(depths: Array<number>): number | null {
+function deepest(depths: Array<number | null | undefined>): number | null {
   let result: number | null = null;
   for (const depth of depths) {
-    if (result === null || depth > result) {
+    if (depth != null && (result === null || depth > result)) {
       result = depth;
     }
   }
@@ -382,8 +374,7 @@ export function findLinkedDissipationTests(
 
   loaded.sort(
     (a, b) =>
-      (a.penetrationLength?.value ?? Infinity) -
-      (b.penetrationLength?.value ?? Infinity),
+      (a.penetrationLength ?? Infinity) - (b.penetrationLength ?? Infinity),
   );
   return {
     loaded,

@@ -1,10 +1,7 @@
-import type {
-  BoreholeSampleAnalysis,
-  InvestigatedInterval,
-} from "@bedrock-engineer/bro-xml-parser";
+import { BHRGT_UNITS, type BHRGT } from "@bedrock-engineer/bro-xml-parser";
 import { analytics } from "~/util/analytics";
 import type { TFunction } from "i18next";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Button,
   Label,
@@ -17,7 +14,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Card, CardTitle } from "~/components/card";
 import { CodeValue } from "~/components/code-value";
-import { formatCode, formatMeasure } from "~/util/format";
+import { formatCode, formatMetres, formatQuantity } from "~/util/format";
 import { formatDate } from "~/util/format-date";
 import {
   booleanRow,
@@ -28,15 +25,26 @@ import {
   TestConditions,
 } from "~/components/lab/test-conditions";
 import { BasicDeterminationsDepthPlots } from "~/components/lab/basic-determinations-depth-plots";
-import { ConsistencyLimitsDisplay } from "~/components/lab/consistency-limits-display";
+import {
+  ConsistencyLimitsDisplay,
+  PlasticityChartAllSamples,
+} from "~/components/lab/consistency-limits-display";
 import { ParticleSizeDistributionPlot } from "~/components/lab/particle-size-distribution-plot";
 import { PermeabilityDisplay } from "~/components/lab/permeability-display";
 import { SettlementCharacteristicsDisplay } from "~/components/lab/settlement-characteristics-display";
 import { DirectShearDisplay } from "~/components/lab/direct-shear-display";
 import { TriaxialTestsDisplay } from "~/components/lab/triaxial-tests-display";
+import {
+  seriesOf,
+  testSeries,
+  type Specimen,
+} from "~/components/lab/test-series";
+
+/** Units BRO fixes for the numbers of an investigated interval. */
+const UNITS = BHRGT_UNITS.boreholeSampleAnalysis.investigatedInterval;
 
 interface LaboratoryAnalysisProps {
-  analysis: BoreholeSampleAnalysis;
+  analysis: BHRGT.BoreholeSampleAnalysis;
   baseFilename: string;
 }
 
@@ -49,6 +57,20 @@ export function LaboratoryAnalysis({
 
   const intervals = analysis.investigatedInterval;
   const currentInterval = intervals[selectedInterval];
+  const strengthSeries = useMemo(
+    () => ({
+      triaxial: testSeries(
+        intervals,
+        (interval) => interval.shearStressChangeDuringLoadingDetermination,
+      ),
+      directShear: testSeries(intervals, (interval) =>
+        interval.shearStressChangeDuringHorizontalDeformationDetermination
+          ? [interval.shearStressChangeDuringHorizontalDeformationDetermination]
+          : [],
+      ),
+    }),
+    [intervals],
+  );
 
   if (!currentInterval) {
     return null;
@@ -61,20 +83,12 @@ export function LaboratoryAnalysis({
       {/* Analysis metadata */}
       <div className="mbe-4 p-3 bg-gray-2 rounded-sm text-sm">
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
-          {analysis.analysisReportDate && (
-            <>
-              <dt className="text-gray-11">{t("analysisReportDate")}</dt>
-              <dd>{formatDate(analysis.analysisReportDate)}</dd>
-            </>
-          )}
-          {analysis.analysisProcedure && (
-            <>
-              <dt className="text-gray-11">{t("analysisProcedure")}</dt>
-              <dd>
-                <CodeValue coded={analysis.analysisProcedure} />
-              </dd>
-            </>
-          )}
+          <dt className="text-gray-11">{t("analysisReportDate")}</dt>
+          <dd>{formatDate(analysis.analysisReportDate)}</dd>
+          <dt className="text-gray-11">{t("analysisProcedure")}</dt>
+          <dd>
+            <CodeValue coded={analysis.analysisProcedure} />
+          </dd>
           <dt className="text-gray-11">{t("investigatedIntervals")}</dt>
           <dd>{intervals.length}</dd>
         </dl>
@@ -82,6 +96,11 @@ export function LaboratoryAnalysis({
 
       {/* Depth profiles for basic determinations */}
       <BasicDeterminationsDepthPlots
+        intervals={intervals}
+        baseFilename={baseFilename}
+      />
+
+      <PlasticityChartAllSamples
         intervals={intervals}
         baseFilename={baseFilename}
       />
@@ -117,8 +136,8 @@ export function LaboratoryAnalysis({
                   id={index}
                   className="px-3 py-2 text-sm text-gray-12 cursor-pointer hover:bg-green-2 rounded-sm data-selected:bg-green-3"
                 >
-                  {interval.beginDepth?.value.toFixed(2) ?? "–"} –{" "}
-                  {formatMeasure(interval.endDepth, 2) ?? "–"}{" "}
+                  {interval.beginDepth.toFixed(2)} –{" "}
+                  {formatMetres(interval.endDepth, 2)}{" "}
                   {formatCode(interval.analysisType)}
                 </ListBoxItem>
               ))}
@@ -132,49 +151,58 @@ export function LaboratoryAnalysis({
         interval={currentInterval}
         baseFilename={baseFilename}
         intervalIndex={selectedInterval}
+        strengthSeries={strengthSeries}
       />
     </Card>
   );
 }
 
 interface IntervalDetailsProps {
-  interval: InvestigatedInterval;
+  interval: BHRGT.InvestigatedInterval;
   baseFilename: string;
   intervalIndex: number;
+  /** The borehole's strength tests grouped into series (see `testSeries`). */
+  strengthSeries: {
+    triaxial: Array<
+      Array<Specimen<BHRGT.ShearStressChangeDuringLoadingDetermination>>
+    >;
+    directShear: Array<
+      Array<
+        Specimen<BHRGT.ShearStressChangeDuringHorizontalDeformationDetermination>
+      >
+    >;
+  };
 }
 
 function IntervalDetails({
   interval,
   baseFilename,
   intervalIndex,
+  strengthSeries,
 }: IntervalDetailsProps) {
   const { t } = useTranslation();
+  // A strength test is shown with the series it belongs to, from whichever of
+  // the series' intervals is selected.
+  const triaxialSeries = seriesOf(strengthSeries.triaxial, interval);
+  const directShearSeries = seriesOf(strengthSeries.directShear, interval);
 
   return (
     <div className="space-y-6">
       {/* Interval header */}
       <div className="p-3 bg-green-2 rounded-sm text-sm">
         <h4 className="font-medium mbe-2">
-          {t("interval")}: {interval.beginDepth?.value.toFixed(2) ?? "–"} -{" "}
-          {formatMeasure(interval.endDepth, 2) ?? "–"}
+          {t("interval")}: {interval.beginDepth.toFixed(2)} -{" "}
+          {formatMetres(interval.endDepth, 2)}
         </h4>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
-          {interval.sampleQuality && (
-            <>
-              <dt className="text-gray-11">{t("sampleQuality")}</dt>
-              <dd>
-                <CodeValue coded={interval.sampleQuality} />
-              </dd>
-            </>
-          )}
-          {interval.analysisType && (
-            <>
-              <dt className="text-gray-11">{t("analysisType")}</dt>
-              <dd>
-                <CodeValue coded={interval.analysisType} />
-              </dd>
-            </>
-          )}
+          <dt className="text-gray-11">{t("sampleQuality")}</dt>
+          <dd>
+            <CodeValue coded={interval.sampleQuality} />
+          </dd>
+          <dt className="text-gray-11">{t("analysisType")}</dt>
+          <dd>
+            <CodeValue coded={interval.analysisType} />
+          </dd>
           <InvestigatedMaterialRows interval={interval} />
         </dl>
       </div>
@@ -191,6 +219,7 @@ function IntervalDetails({
       {interval.consistencyLimitsDetermination && (
         <ConsistencyLimitsDisplay
           data={interval.consistencyLimitsDetermination}
+          interval={interval}
           baseFilename={`${baseFilename}-atterberg-${intervalIndex}`}
         />
       )}
@@ -211,32 +240,27 @@ function IntervalDetails({
         />
       )}
 
-      {/* Triaxial tests */}
-      {interval.shearStressChangeDuringLoadingDetermination &&
-        interval.shearStressChangeDuringLoadingDetermination.length > 0 && (
-          <TriaxialTestsDisplay
-            tests={interval.shearStressChangeDuringLoadingDetermination}
-            baseFilename={`${baseFilename}-triaxial-${intervalIndex}`}
-          />
-        )}
+      {/* Triaxial tests, with the series they belong to */}
+      {triaxialSeries && (
+        <TriaxialTestsDisplay
+          specimens={triaxialSeries}
+          baseFilename={`${baseFilename}-triaxial-${intervalIndex}`}
+        />
+      )}
 
-      {/* Direct shear tests */}
-      {interval.shearStressChangeDuringHorizontalDeformationDetermination &&
-        interval.shearStressChangeDuringHorizontalDeformationDetermination
-          .length > 0 && (
-          <DirectShearDisplay
-            tests={
-              interval.shearStressChangeDuringHorizontalDeformationDetermination
-            }
-            baseFilename={`${baseFilename}-directshear-${intervalIndex}`}
-          />
-        )}
+      {/* Direct shear tests, with the series they belong to */}
+      {directShearSeries && (
+        <DirectShearDisplay
+          specimens={directShearSeries}
+          baseFilename={`${baseFilename}-directshear-${intervalIndex}`}
+        />
+      )}
     </div>
   );
 }
 
 interface InvestigatedMaterialRowsProps {
-  interval: InvestigatedInterval;
+  interval: BHRGT.InvestigatedInterval;
 }
 
 /** Description of the investigated material, as rows inside the interval dl. */
@@ -268,73 +292,86 @@ function InvestigatedMaterialRows({ interval }: InvestigatedMaterialRowsProps) {
 }
 
 interface BasicDeterminationsTableProps {
-  interval: InvestigatedInterval;
+  interval: BHRGT.InvestigatedInterval;
 }
 
 function BasicDeterminationsTable({ interval }: BasicDeterminationsTableProps) {
   const { t } = useTranslation();
 
-  const rows: Array<{ label: string; value: string }> = [];
+  const water = interval.waterContentDetermination;
+  const strength = interval.maximumUndrainedShearStrengthDetermination;
+  const lowestStrength = strength?.lowestMaximumUndrainedShearStrength;
+  const highestStrength = strength?.highestMaximumUndrainedShearStrength;
 
-  const waterContent = interval.waterContentDetermination?.waterContent;
-  if (waterContent != null) {
-    rows.push({
-      label: t("waterContent"),
-      value: formatMeasure(waterContent, 1),
-    });
-  }
-
-  const organicMatter =
-    interval.organicMatterContentDetermination?.organicMatterContent;
-  if (organicMatter != null) {
-    rows.push({
+  const candidates: Array<{ label: string; value: string | null }> = [
+    // BRO keeps one result per drying temperature and period
+    ...(water?.determinationResult ?? []).map((result, index, results) => ({
+      label: numbered(t("waterContent"), index, results.length),
+      value: formatQuantity(
+        result.waterContent,
+        UNITS.waterContentDetermination.determinationResult.waterContent,
+        1,
+      ),
+    })),
+    {
       label: t("organicMatterContent"),
-      value: formatMeasure(organicMatter, 1),
-    });
-  }
-
-  const carbonate = interval.carbonateContentDetermination?.carbonateContent;
-  if (carbonate != null) {
-    rows.push({
+      value: formatQuantity(
+        interval.organicMatterContentDetermination?.organicMatterContent,
+        UNITS.organicMatterContentDetermination.organicMatterContent,
+        1,
+      ),
+    },
+    {
       label: t("carbonateContent"),
-      value: formatMeasure(carbonate, 1),
-    });
-  }
-
-  const bulkDensity =
-    interval.volumetricMassDensityDetermination?.volumetricMassDensity;
-  if (bulkDensity != null) {
-    rows.push({
+      value: formatQuantity(
+        interval.carbonateContentDetermination?.carbonateContent,
+        UNITS.carbonateContentDetermination.carbonateContent,
+        1,
+      ),
+    },
+    {
       label: t("bulkDensity"),
-      value: formatMeasure(bulkDensity, 3),
-    });
-  }
-
-  const particleDensity =
-    interval.volumetricMassDensityOfSolidsDetermination
-      ?.volumetricMassDensityOfSolids;
-  if (particleDensity != null) {
-    rows.push({
+      value: formatQuantity(
+        interval.volumetricMassDensityDetermination?.volumetricMassDensity,
+        UNITS.volumetricMassDensityDetermination.volumetricMassDensity,
+        3,
+      ),
+    },
+    {
       label: t("particleDensity"),
-      value: formatMeasure(particleDensity, 3),
-    });
-  }
-
-  const shearStrength = interval.maximumUndrainedShearStrengthDetermination;
-  if (shearStrength?.maximumUndrainedShearStrength != null) {
-    rows.push({
+      value: formatQuantity(
+        interval.volumetricMassDensitySolidsDetermination
+          ?.volumetricMassDensitySolids,
+        UNITS.volumetricMassDensitySolidsDetermination
+          .volumetricMassDensitySolids,
+        3,
+      ),
+    },
+    {
       label: t("undrainedShearStrength"),
-      value: formatMeasure(shearStrength.maximumUndrainedShearStrength, 1),
-    });
-  }
-  const lowestStrength = shearStrength?.lowestMaximumUndrainedShearStrength;
-  const highestStrength = shearStrength?.highestMaximumUndrainedShearStrength;
-  if (lowestStrength != null && highestStrength != null) {
-    rows.push({
+      value: formatQuantity(
+        strength?.maximumUndrainedShearStrength,
+        UNITS.maximumUndrainedShearStrengthDetermination
+          .maximumUndrainedShearStrength,
+        1,
+      ),
+    },
+    {
       label: t("undrainedShearStrengthRange"),
-      value: `${lowestStrength.value.toFixed(1)} – ${formatMeasure(highestStrength, 1)}`,
-    });
-  }
+      value:
+        lowestStrength == null || highestStrength == null
+          ? null
+          : `${lowestStrength.toFixed(1)} – ${formatQuantity(
+              highestStrength,
+              UNITS.maximumUndrainedShearStrengthDetermination
+                .highestMaximumUndrainedShearStrength,
+              1,
+            )}`,
+    },
+  ];
+  const rows = candidates.filter(
+    (row): row is { label: string; value: string } => row.value !== null,
+  );
 
   if (rows.length === 0) {
     return null;
@@ -366,22 +403,26 @@ function BasicDeterminationsTable({ interval }: BasicDeterminationsTableProps) {
 const prefixed = (determination: string, label: string) =>
   `${determination} · ${label}`;
 
+/** A label numbered when it is one of several ("Water content 2"). */
+const numbered = (label: string, index: number, count: number) =>
+  count > 1 ? `${label} ${index + 1}` : label;
+
 /**
  * Procedural metadata of the basic determinations, each row prefixed with the
  * determination it belongs to.
  */
 function basicDeterminationConditions(
-  interval: InvestigatedInterval,
+  interval: BHRGT.InvestigatedInterval,
   t: TFunction,
 ): Array<OptionalRow> {
   const water = interval.waterContentDetermination;
   const organic = interval.organicMatterContentDetermination;
   const carbonate = interval.carbonateContentDetermination;
   const density = interval.volumetricMassDensityDetermination;
-  const solids = interval.volumetricMassDensityOfSolidsDetermination;
+  const solids = interval.volumetricMassDensitySolidsDetermination;
   const strength = interval.maximumUndrainedShearStrengthDetermination;
 
-  const determinedFlags: Array<[string, boolean | null]> = [
+  const determinedFlags: Array<[string, boolean]> = [
     [t("waterContent"), interval.waterContentDetermined],
     [t("organicMatterContent"), interval.organicMatterContentDetermined],
     [t("carbonateContent"), interval.carbonateContentDetermined],
@@ -389,10 +430,10 @@ function basicDeterminationConditions(
     [t("particleDensity"), interval.volumetricMassDensitySolidsDetermined],
   ];
   const determined = determinedFlags
-    .filter(([, flag]) => flag === true)
+    .filter(([, flag]) => flag)
     .map(([label]) => label);
 
-  // One method row per determination, from its method (or procedure) code
+  // One method row per determination
   const methodRows = (
     [
       [t("waterContent"), water],
@@ -403,11 +444,7 @@ function basicDeterminationConditions(
       [t("undrainedShearStrength"), strength],
     ] as const
   ).map(([label, determination]) =>
-    codedRow(
-      prefixed(label, t("method")),
-      determination?.determinationMethod ??
-        determination?.determinationProcedure,
-    ),
+    codedRow(prefixed(label, t("method")), determination?.determinationMethod),
   );
 
   return [
@@ -424,18 +461,23 @@ function basicDeterminationConditions(
       prefixed(t("waterContent"), t("removedMaterial")),
       water?.removedMaterial,
     ),
-    codedRow(
-      prefixed(t("waterContent"), t("dryingTemperature")),
-      water?.dryingTemperature,
-    ),
-    codedRow(
-      prefixed(t("waterContent"), t("dryingPeriod")),
-      water?.dryingPeriod,
-    ),
-    codedRow(
-      prefixed(t("waterContent"), t("saltCorrectionMethod")),
-      water?.saltCorrectionMethod,
-    ),
+    ...(water?.determinationResult ?? []).flatMap((result, index, results) => {
+      const determination = numbered(t("waterContent"), index, results.length);
+      return [
+        codedRow(
+          prefixed(determination, t("dryingTemperature")),
+          result.dryingTemperature,
+        ),
+        codedRow(
+          prefixed(determination, t("dryingPeriod")),
+          result.dryingPeriod,
+        ),
+        codedRow(
+          prefixed(determination, t("saltCorrectionMethod")),
+          result.saltCorrectionMethod,
+        ),
+      ];
+    }),
     codedListRow(
       prefixed(t("waterContent"), t("performanceIrregularity")),
       water?.performanceIrregularity,
@@ -458,8 +500,8 @@ function basicDeterminationConditions(
       density?.sampleMoistness,
     ),
     codedRow(
-      prefixed(t("particleDensity"), t("liquidUsed")),
-      solids?.liquidUsed,
+      prefixed(t("particleDensity"), t("usedMedium")),
+      solids?.usedMedium,
     ),
     codedRow(
       prefixed(t("particleDensity"), t("sampleContainerVolume")),

@@ -1,7 +1,3 @@
-import type {
-  DissipationMeasurement,
-  DissipationTest,
-} from "@bedrock-engineer/bro-xml-parser";
 import * as Plot from "@observablehq/plot";
 import { analytics } from "~/util/analytics";
 import { type ReactNode, useState } from "react";
@@ -10,6 +6,7 @@ import { createWatermarkMark } from "~/util/plot-config";
 import { Card, CardTitle } from "~/components/card";
 import { PlotFigure } from "~/components/plot-figure";
 import { RadioButtonGroup } from "~/components/radio-button-group";
+import type { DissipationRow, DissipationTest } from "~/types/bro-data";
 
 type TimeScale = "linear" | "log" | "sqrt";
 
@@ -31,9 +28,18 @@ const PORE_PRESSURE_SERIES: Array<{
   { key: "porePressureU3", label: "U3" },
 ];
 
-function getAvailableSeries(measurements: Array<DissipationMeasurement>) {
+/** A row with its elapsed time: only those can be plotted. */
+type TimedRow = DissipationRow & { elapsedTime: number };
+
+function timedRows(test: DissipationTest): Array<TimedRow> {
+  return test.disResult.filter(
+    (row): row is TimedRow => row.elapsedTime !== null,
+  );
+}
+
+function getAvailableSeries(rows: Array<TimedRow>) {
   return PORE_PRESSURE_SERIES.filter((series) =>
-    measurements.some((m) => m[series.key] != null),
+    rows.some((m) => m[series.key] != null),
   );
 }
 
@@ -54,17 +60,21 @@ export function DissipationTestPlots({
             <div key={index}>
               <h4 className="text-sm font-medium text-gray-12 mbe-2">
                 {t("dissipationTestAtDepth", {
-                  depth: test.penetrationLength?.value ?? "?",
+                  depth: test.penetrationLength ?? "?",
                 })}
                 {test.phenomenonTime && (
                   <span className="text-gray-11 ms-2">
-                    ({new Date(test.phenomenonTime).toLocaleDateString()})
+                    (
+                    {new Date(
+                      test.phenomenonTime.timePosition,
+                    ).toLocaleDateString()}
+                    )
                   </span>
                 )}
               </h4>
               <DissipationPlot
                 test={test}
-                filename={`${baseFilename}-dissipation-${test.penetrationLength?.value ?? "unknown"}m`}
+                filename={`${baseFilename}-dissipation-${test.penetrationLength ?? "unknown"}m`}
               />
             </div>
           );
@@ -97,18 +107,19 @@ function getXScaleConfig(scale: TimeScale, label: string): Plot.ScaleOptions {
 function DissipationPlot({ test, filename }: DissipationPlotProps) {
   const { t } = useTranslation();
   const [timeScale, setTimeScale] = useState<TimeScale>("log");
+  const rows = timedRows(test);
 
   function render() {
-    if (test.measurements.length === 0) {
+    if (rows.length === 0) {
       return null;
     }
 
-    const availableSeries = getAvailableSeries(test.measurements);
+    const availableSeries = getAvailableSeries(rows);
     const excludeZero = timeScale !== "linear";
 
     // Transform to long format for multi-series plotting
     // Filter out elapsedTime <= 0 for log/sqrt scales
-    const longData = test.measurements.flatMap((m) =>
+    const longData = rows.flatMap((m) =>
       excludeZero && m.elapsedTime <= 0
         ? []
         : availableSeries.flatMap((series) => {
@@ -171,7 +182,7 @@ function DissipationPlot({ test, filename }: DissipationPlotProps) {
 
   function renderConeResistance() {
     const excludeZero = timeScale !== "linear";
-    const points = test.measurements.flatMap((m) =>
+    const points = rows.flatMap((m) =>
       m.coneResistance === null || (excludeZero && m.elapsedTime <= 0)
         ? []
         : [{ elapsedTime: m.elapsedTime, coneResistance: m.coneResistance }],
@@ -206,9 +217,7 @@ function DissipationPlot({ test, filename }: DissipationPlotProps) {
     });
   }
 
-  const hasConeResistance = test.measurements.some(
-    (m) => m.coneResistance !== null,
-  );
+  const hasConeResistance = rows.some((m) => m.coneResistance !== null);
 
   const options = [
     { value: "log", label: t("scaleLog") },

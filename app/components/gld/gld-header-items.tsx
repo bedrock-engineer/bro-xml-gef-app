@@ -1,7 +1,13 @@
 import { prettifyBroCode } from "@bedrock-engineer/bro-xml-parser/reference-codes";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import type { Coded } from "@bedrock-engineer/bro-xml-parser";
 import type { GLDData } from "~/types/bro-data";
+import {
+  getObservationStatus,
+  getObservationType,
+  getProcessParameter,
+} from "~/util/gld";
 import type { HeaderItem, HeaderSection } from "~/types/header-types";
 import { formatDate } from "~/util/format-date";
 import { getRegistrationItems } from "~/util/registration-info";
@@ -19,10 +25,21 @@ import { HeaderSections } from "~/components/header-section";
 import { CsvDownloadButton } from "~/components/csv-download-button";
 import { broToCsv } from "~/util/bro-csv";
 
+/** The readable labels of the distinct codes among `codes`, in first-seen order. */
+function distinctCodes(codes: ReadonlyArray<Coded | null>): Array<string> {
+  return [
+    ...new Set(
+      codes
+        .filter((coded) => coded !== null)
+        .map((coded) => prettifyBroCode(coded.code)),
+    ),
+  ];
+}
+
 /** Total number of measurement points across every observation series. */
 function countPoints(data: GLDData): number {
   return data.observation.reduce(
-    (total, observation) => total + observation.points.length,
+    (total, observation) => total + observation.result.point.length,
     0,
   );
 }
@@ -59,14 +76,14 @@ export function CompactGldHeader({ filename, data }: CompactGldHeaderProps) {
       <HeaderColumn>
         <HeaderRow
           label={t("referencedWell")}
-          value={data.monitoringPoint?.broId}
-          copyable={data.monitoringPoint?.broId != null}
+          value={data.monitoringPoint.broId}
+          copyable
           copyLabel={t("copyBroId")}
           copyField="monitoring_well_bro_id"
         />
         <HeaderRow
           label={t("monitoringTube")}
-          value={data.monitoringPoint?.tubeNumber}
+          value={data.monitoringPoint.tubeNumber}
         />
         <HeaderRow
           label={t("firstMeasurement")}
@@ -107,39 +124,26 @@ function getObservationInfo(data: GLDData, t: TFunction): Array<HeaderItem> {
   }
 
   // Distinct observation types present (e.g. "Reguliere meting", "Controlemeting")
-  const types = [
-    ...new Set(
-      observations
-        .map((observation) => observation.observationType)
-        .filter((type): type is string => type !== null)
-        .map((type) => prettifyBroCode(type)),
-    ),
-  ];
+  const types = distinctCodes(
+    observations.map((observation) => getObservationType(observation)),
+  );
   if (types.length > 0) {
     items.push({ label: t("observationType"), value: types.join(", ") });
   }
 
   // Distinct validation statuses (e.g. "Voorlopig", "Volledig beoordeeld")
-  const statuses = [
-    ...new Set(
-      observations
-        .map((observation) => observation.status)
-        .filter((status): status is string => status !== null)
-        .map((status) => prettifyBroCode(status)),
-    ),
-  ];
+  const statuses = distinctCodes(
+    observations.map((observation) => getObservationStatus(observation)),
+  );
   if (statuses.length > 0) {
     items.push({ label: t("observationStatus"), value: statuses.join(", ") });
   }
 
-  const procedures = [
-    ...new Set(
-      observations
-        .map((observation) => observation.evaluationProcedure)
-        .filter((procedure): procedure is string => procedure !== null)
-        .map((procedure) => prettifyBroCode(procedure)),
+  const procedures = distinctCodes(
+    observations.map((observation) =>
+      getProcessParameter(observation, "evaluationProcedure"),
     ),
-  ];
+  );
   if (procedures.length > 0) {
     items.push({
       label: t("evaluationProcedure"),
@@ -148,14 +152,11 @@ function getObservationInfo(data: GLDData, t: TFunction): Array<HeaderItem> {
   }
 
   // Distinct air pressure compensation methods across diver measurements
-  const compensationTypes = [
-    ...new Set(
-      observations
-        .map((observation) => observation.airPressureCompensationType)
-        .filter((type): type is string => type !== null)
-        .map((type) => prettifyBroCode(type)),
+  const compensationTypes = distinctCodes(
+    observations.map((observation) =>
+      getProcessParameter(observation, "airPressureCompensationType"),
     ),
-  ];
+  );
   if (compensationTypes.length > 0) {
     items.push({
       label: t("airPressureCompensation"),
@@ -170,9 +171,7 @@ function getMonitoringNetworkInfo(
   data: GLDData,
   t: TFunction,
 ): Array<HeaderItem> {
-  const networks = data.groundwaterMonitoringNet
-    .map((net) => net.broId)
-    .filter((broId): broId is string => broId !== null);
+  const networks = data.groundwaterMonitoringNet.map((net) => net.broId);
   if (networks.length === 0) {
     return [];
   }

@@ -183,7 +183,7 @@ export function meta({ matches, loaderData }: Route.MetaArgs) {
   let description = metadata.description;
   let url = `${siteUrl}/`;
   if (object && "data" in object) {
-    const typeLabel = objectTypeLabels[object.data.meta.dataType][locale];
+    const typeLabel = objectTypeLabels[object.data.broType][locale];
     title = `${object.broId} – ${typeLabel} | Bedrock.engineer`;
     description = `${typeLabel} ${object.broId} – ${metadata.description}`;
     url = `${siteUrl}/${object.broId}`;

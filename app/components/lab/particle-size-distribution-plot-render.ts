@@ -1,100 +1,203 @@
-import type {
-  Measure,
-  ParticleSizeDistributionDetermination,
-} from "@bedrock-engineer/bro-xml-parser";
+import { BHRGT_UNITS, type BHRGT } from "@bedrock-engineer/bro-xml-parser";
 import * as Plot from "@observablehq/plot";
+import { formatQuantity, withUnit } from "~/util/format";
 import {
   createWatermarkMark,
   type TranslateFunction,
 } from "~/util/plot-config";
 
-// Size fractions in μm with their corresponding field names, smallest first.
-// BRO allows two sieve series (e.g. 63–90–125 μm vs 63–75–90–106–125 μm); a
-// file reports in one of them, so both are merged here and absent fields are
-// simply skipped.
-const FRACTIONS: Array<{
-  size: number;
-  field: keyof ParticleSizeDistributionDetermination;
-}> = [
-  { size: 2, field: "fraction0to2um" },
-  { size: 4, field: "fraction2to4um" },
-  { size: 8, field: "fraction4to8um" },
-  { size: 16, field: "fraction8to16um" },
-  { size: 32, field: "fraction16to32um" },
-  { size: 50, field: "fraction32to50um" },
-  { size: 63, field: "fraction50to63um" },
-  { size: 75, field: "fraction63to75um" },
-  { size: 90, field: "fraction63to90um" },
-  { size: 90, field: "fraction75to90um" },
-  { size: 106, field: "fraction90to106um" },
-  { size: 125, field: "fraction90to125um" },
-  { size: 125, field: "fraction106to125um" },
-  { size: 150, field: "fraction125to150um" },
-  { size: 180, field: "fraction125to180um" },
-  { size: 180, field: "fraction150to180um" },
-  { size: 212, field: "fraction180to212um" },
-  { size: 250, field: "fraction180to250um" },
-  { size: 250, field: "fraction212to250um" },
-  { size: 355, field: "fraction250to355um" },
-  { size: 500, field: "fraction355to500um" },
-  { size: 710, field: "fraction500to710um" },
-  { size: 1000, field: "fraction710to1000um" },
-  { size: 1400, field: "fraction1000to1400um" },
-  { size: 2000, field: "fraction1400umto2mm" },
-  { size: 4000, field: "fraction2to4mm" },
-  { size: 5600, field: "fraction4to5_6mm" },
-  { size: 8000, field: "fraction4to8mm" },
-  { size: 8000, field: "fraction5_6to8mm" },
-  { size: 11_200, field: "fraction8to11_2mm" },
-  { size: 16_000, field: "fraction8to16mm" },
-  { size: 16_000, field: "fraction11_2to16mm" },
-  { size: 20_000, field: "fraction16to20mm" },
-  { size: 31_500, field: "fraction16to31_5mm" },
-  { size: 31_500, field: "fraction20to31_5mm" },
-  { size: 63_000, field: "fraction31_5to63mm" },
+/**
+ * The fractions below 63 μm, from the detailed or the standard distribution
+ * (which has one 2–32 μm fraction instead of the 2–4–8–16–32 μm breakdown).
+ */
+type FractionsSmaller63um = Partial<
+  BHRGT.DetailedDistributionFractionSmaller63um &
+    BHRGT.StandardDistributionFractionSmaller63um
+>;
+
+/**
+ * The fractions from 63 μm, from the detailed or the standard distribution (the
+ * standard one has a subset of the detailed one's fractions).
+ */
+type FractionsLarger63um =
+  Partial<BHRGT.DetailedDistributionFractionLarger63um>;
+
+/** A fraction: the share of grains from `from` to `to` μm in the total mass. */
+interface Fraction<Field> {
+  from: number;
+  to: number;
+  field: Field;
+}
+
+// Smallest first.
+const SMALLER_FRACTIONS: Array<Fraction<keyof FractionsSmaller63um>> = [
+  { from: 0, to: 2, field: "fraction0to2um" },
+  { from: 2, to: 4, field: "fraction2to4um" },
+  { from: 4, to: 8, field: "fraction4to8um" },
+  { from: 8, to: 16, field: "fraction8to16um" },
+  { from: 16, to: 32, field: "fraction16to32um" },
+  { from: 2, to: 32, field: "fraction2to32um" },
+  { from: 32, to: 50, field: "fraction32to50um" },
+  { from: 50, to: 63, field: "fraction50to63um" },
 ];
 
-// The fine tail can also arrive as one aggregate instead of the 2-4-8-16-32 μm
-// breakdown. Only used when the whole breakdown is absent, so a file carrying
-// both can't be double counted.
-const FINE_AGGREGATE = { size: 32, field: "fraction2to32um" } as const;
-const FINE_BREAKDOWN_FIELDS = [
-  "fraction2to4um",
-  "fraction4to8um",
-  "fraction8to16um",
-  "fraction16to32um",
-] as const;
+// The detailed distribution allows two sieve series (e.g. 63–90–125 μm vs
+// 63–75–90–106–125 μm); a file reports in one of them, so both are merged here
+// and the walk follows the fractions that are there.
+const LARGER_FRACTIONS: Array<Fraction<keyof FractionsLarger63um>> = [
+  { from: 63, to: 75, field: "fraction63to75um" },
+  { from: 63, to: 90, field: "fraction63to90um" },
+  { from: 75, to: 90, field: "fraction75to90um" },
+  { from: 90, to: 106, field: "fraction90to106um" },
+  { from: 90, to: 125, field: "fraction90to125um" },
+  { from: 106, to: 125, field: "fraction106to125um" },
+  { from: 125, to: 150, field: "fraction125to150um" },
+  { from: 125, to: 180, field: "fraction125to180um" },
+  { from: 150, to: 180, field: "fraction150to180um" },
+  { from: 180, to: 212, field: "fraction180to212um" },
+  { from: 180, to: 250, field: "fraction180to250um" },
+  { from: 212, to: 250, field: "fraction212to250um" },
+  { from: 250, to: 355, field: "fraction250to355um" },
+  { from: 355, to: 500, field: "fraction355to500um" },
+  { from: 500, to: 710, field: "fraction500to710um" },
+  { from: 710, to: 1000, field: "fraction710to1000um" },
+  { from: 1000, to: 1400, field: "fraction1000to1400um" },
+  { from: 1400, to: 2000, field: "fraction1400umto2mm" },
+  { from: 2000, to: 4000, field: "fraction2to4mm" },
+  { from: 4000, to: 5600, field: "fraction4to5_6mm" },
+  { from: 4000, to: 8000, field: "fraction4to8mm" },
+  { from: 5600, to: 8000, field: "fraction5_6to8mm" },
+  { from: 8000, to: 11_200, field: "fraction8to11_2mm" },
+  { from: 8000, to: 16_000, field: "fraction8to16mm" },
+  { from: 11_200, to: 16_000, field: "fraction11_2to16mm" },
+  { from: 16_000, to: 20_000, field: "fraction16to20mm" },
+  { from: 16_000, to: 31_500, field: "fraction16to31_5mm" },
+  { from: 20_000, to: 31_500, field: "fraction20to31_5mm" },
+  { from: 31_500, to: 63_000, field: "fraction31_5to63mm" },
+  { from: 63_000, to: Infinity, field: "fractionLarger63mm" },
+];
+
+interface SizePoint {
+  size: number;
+  passing: number;
+}
+
+/** The unit of the fractions, and so of the cumulative passing (BRO: %). */
+const FRACTION_UNIT =
+  BHRGT_UNITS.boreholeSampleAnalysis.investigatedInterval
+    .particleSizeDistributionDetermination.basicParticleSizeDistribution
+    .fractionSmaller63um;
+
+/** A grain size in μm as BRO names the class bounds: μm below 1 mm, mm above. */
+function formatGrainSize(size: number): string {
+  return size < 1000 ? `${size} μm` : `${size / 1000} mm`;
+}
+
+/**
+ * A point's tooltip: the grain size, the cumulative passing there, and the share
+ * of the grains between the previous point and this one.
+ */
+function pointTitle(
+  point: SizePoint,
+  previous: SizePoint | undefined,
+  t: TranslateFunction,
+): string {
+  const lines = [
+    `< ${formatGrainSize(point.size)}: ${formatQuantity(point.passing, FRACTION_UNIT, 1)}`,
+  ];
+  if (previous) {
+    lines.push(
+      `${formatGrainSize(previous.size)} – ${formatGrainSize(point.size)}: ${formatQuantity(point.passing - previous.passing, FRACTION_UNIT, 1)}`,
+    );
+  }
+  return `${t("cumulativePassingAxisLabel")}\n${lines.join("\n")}`;
+}
+
+/**
+ * Add the fractions to the cumulative curve, from size `from` up, ending each
+ * fraction with a point at its upper bound. The fractions together make up
+ * `total` %. A fraction has no value only when a sieve broke (BRO 6.3.80,
+ * 6.3.81): then the two fractions it should have separated are both missing
+ * and their combined share is `total` minus the fractions that are there. The
+ * walk leaves out the point at the broken sieve and adds that share to the
+ * next point. With more than one gap the shares can't be told apart, so the
+ * curve ends at the second gap. Returns the last point reached.
+ */
+function addFractions<Field extends string>(
+  sizeData: Array<SizePoint>,
+  start: SizePoint,
+  fractions: Array<Fraction<Field>>,
+  values: Partial<Record<Field, number | null>>,
+  total: number,
+): SizePoint {
+  const present = fractions.flatMap(({ from, to, field }) => {
+    const value = values[field];
+    return value == null ? [] : [{ from, to, value }];
+  });
+  const missing =
+    total - present.reduce((sum, fraction) => sum + fraction.value, 0);
+
+  let { size, passing } = start;
+  let gapFilled = false;
+  for (;;) {
+    const next = present.find((fraction) => fraction.from === size);
+    if (next !== undefined) {
+      passing += next.value;
+      size = next.to;
+      if (Number.isFinite(size)) {
+        sizeData.push({ size, passing });
+      }
+      continue;
+    }
+    const afterGap = present.find((fraction) => fraction.from > size);
+    if (afterGap === undefined || gapFilled) {
+      return { size, passing };
+    }
+    gapFilled = true;
+    passing += missing;
+    size = afterGap.from;
+    sizeData.push({ size, passing });
+  }
+}
 
 /** Build the cumulative grain-size curve from the determination's fractions. */
 function buildSizeData(
-  data: ParticleSizeDistributionDetermination,
-): Array<{ size: number; passing: number }> {
-  const sizeData: Array<{ size: number; passing: number }> = [];
+  data: BHRGT.ParticleSizeDistributionDetermination,
+): Array<SizePoint> {
+  const basic = data.basicParticleSizeDistribution;
+  const smaller: FractionsSmaller63um | null =
+    basic.detailedDistributionFractionSmaller63um ??
+    basic.standardDistributionFractionSmaller63um;
+  const larger: FractionsLarger63um | null =
+    basic.detailedDistributionFractionLarger63um ??
+    basic.standardDistributionFractionLarger63um;
 
-  const hasFineBreakdown = FINE_BREAKDOWN_FIELDS.some(
-    (field) => data[field] != null,
-  );
-  const fractions = hasFineBreakdown
-    ? FRACTIONS
-    : [...FRACTIONS, FINE_AGGREGATE].toSorted((a, b) => a.size - b.size);
-
-  let cumulative = 0;
-  for (const { size, field } of fractions) {
-    const value = data[field] as Measure | null | undefined;
-    if (value !== null && value !== undefined) {
-      cumulative += value.value;
-      sizeData.push({ size, passing: cumulative });
-    }
+  const sizeData: Array<SizePoint> = [];
+  let fines: SizePoint;
+  if (smaller === null) {
+    // No breakdown below 63 μm: the fines are one measured share, so the curve
+    // starts with them at 63 μm.
+    fines = { size: 63, passing: basic.fractionSmaller63um };
+    sizeData.push(fines);
+  } else {
+    fines = addFractions(
+      sizeData,
+      { size: 0, passing: 0 },
+      SMALLER_FRACTIONS,
+      smaller,
+      basic.fractionSmaller63um,
+    );
   }
-
-  if (sizeData.length === 0) {
-    // Use basic fractions if detailed ones are not available
-    if (data.fractionSmaller63um != null) {
-      sizeData.push({ size: 63, passing: data.fractionSmaller63um.value });
-    }
-    if (data.fractionLarger63um != null) {
-      sizeData.push({ size: 63_000, passing: 100 });
-    }
+  if (larger !== null) {
+    // Continue from where the fines end, so the curve adds up exactly as the
+    // fractions do.
+    addFractions(
+      sizeData,
+      fines,
+      LARGER_FRACTIONS,
+      larger,
+      basic.fractionLarger63um,
+    );
   }
 
   return sizeData;
@@ -102,17 +205,13 @@ function buildSizeData(
 
 /**
  * Build the particle-size-distribution plot (cumulative passing vs grain size,
- * log x-axis). Returns null when there are no fractions to render.
+ * log x-axis).
  */
 export function buildParticleSizeDistributionPlot(
-  data: ParticleSizeDistributionDetermination,
+  data: BHRGT.ParticleSizeDistributionDetermination,
   t: TranslateFunction,
-): (SVGSVGElement | HTMLElement) | null {
+): SVGSVGElement | HTMLElement {
   const sizeData = buildSizeData(data);
-
-  if (sizeData.length === 0) {
-    return null;
-  }
 
   return Plot.plot({
     width: 600,
@@ -125,7 +224,7 @@ export function buildParticleSizeDistributionPlot(
       domain: [1, 100_000],
     },
     y: {
-      label: t("cumulativePassingAxisLabel"),
+      label: withUnit(t("cumulativePassingAxisLabel"), FRACTION_UNIT),
       domain: [0, 100],
       grid: true,
     },
@@ -177,6 +276,9 @@ export function buildParticleSizeDistributionPlot(
         y: "passing",
         fill: "#2563eb",
         r: 2,
+        title: (point: SizePoint, index: number) =>
+          pointTitle(point, sizeData[index - 1], t),
+        tip: true,
       }),
       createWatermarkMark(t("chartWatermark"), {
         frameAnchor: "top-right",

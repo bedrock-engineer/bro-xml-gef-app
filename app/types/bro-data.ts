@@ -1,13 +1,11 @@
 import type {
-  BHRGData as ParsedBHRGData,
-  BHRGTData as ParsedBHRGTData,
-  CPTMeasurement,
-  CPTData as ParsedCPTData,
-  GLDData as ParsedGLDData,
-  GMWData as ParsedGMWData,
+  BHRGData,
+  BHRGTData,
+  CPT,
+  CPTData,
+  GLDData,
+  GMWData,
   Location,
-  Measure,
-  ParseMeta,
 } from "@bedrock-engineer/bro-xml-parser";
 import {
   type GefCPTFile,
@@ -17,38 +15,19 @@ import {
   getGefSurfaceLevel,
 } from "./gef";
 
+export type {
+  BHRGData,
+  BHRGTData,
+  CPTData,
+  GLDData,
+  GMWData,
+} from "@bedrock-engineer/bro-xml-parser";
+
 /**
- * bro-xml-parser 0.6.0 parses an absent optional element to `null` (e.g. a
- * layer's `rock`, a CPT's `additionalInvestigation`), but types every nested
- * object as always present. Widen nested objects to `| null` so the compiler
- * enforces the checks the runtime needs. Fields the library already types as
- * nullable or optional (e.g. BHR-GT `analysis`) are left as they are. Remove
- * once the library's types include the null.
+ * One row of CPT measurements, from BRO XML or a GEF file. The columns are BRO's
+ * (`ConePenetrationTestResultRecord`); a GEF file fills the ones it has.
  */
-type WithNullableObjects<T> = {
-  [K in keyof T]: NullableObject<T[K]>;
-};
-
-type NullableObject<V> = null extends V
-  ? V
-  : undefined extends V
-    ? V
-    : V extends ReadonlyArray<infer Item>
-      ? Array<Item extends object ? WithNullableObjects<Item> : Item>
-      : V extends object
-        ? WithNullableObjects<V> | null
-        : V;
-
-type ParsedData<T extends { meta: ParseMeta }> = WithNullableObjects<
-  Omit<T, "meta">
-> & { meta: ParseMeta };
-
-export type CPTData = ParsedData<ParsedCPTData>;
-export type BHRGTData = ParsedData<ParsedBHRGTData>;
-export type BHRGData = ParsedData<ParsedBHRGData>;
-export type GMWData = ParsedData<ParsedGMWData>;
-export type GLDData = ParsedData<ParsedGLDData>;
-export type { CPTMeasurement } from "@bedrock-engineer/bro-xml-parser";
+export type CPTMeasurement = Partial<CPT.ConePenetrationTestResultRecord>;
 
 /** One monitoring tube of a groundwater monitoring well (GMW). */
 export type GMWMonitoringTube = GMWData["monitoringTube"][number];
@@ -90,12 +69,12 @@ export function getFormat(data: LoadedData): DataFormat {
 
 /** BRO ID of a registry object; null for GEF files and unregistered XML */
 export function getBroId(data: LoadedData): string | null {
-  return isGefFile(data) ? null : (data.broId ?? null);
+  return isGefFile(data) ? null : data.broId;
 }
 
 /** BRO quality regime; GEF files have none */
 export function getQualityRegime(data: LoadedData): string | null {
-  return isGefFile(data) ? null : (data.qualityRegime ?? null);
+  return isGefFile(data) ? null : data.qualityRegime;
 }
 
 /**
@@ -106,8 +85,10 @@ export function getReportDate(data: LoadedData): string | null {
   if (isGefFile(data)) {
     return data.gef.processed.startDate ?? null;
   }
-  return "researchReportDate" in data
-    ? (data.researchReportDate ?? null)
+  // BRO gives `{ voidReason }` instead of a date it does not know.
+  return "researchReportDate" in data &&
+    typeof data.researchReportDate === "string"
+    ? data.researchReportDate
     : null;
 }
 
@@ -116,56 +97,47 @@ export function getReportDate(data: LoadedData): string | null {
  * Throws "unknownBROFileType" for other (valid) BRO types.
  */
 export async function parseBRO(xml: string): Promise<BROData> {
-  // Dynamically imported so the ~900 KB parser (schemas + resolvers) is split
-  // out of the initial bundle and only fetched when a file is actually parsed.
-  const { BROParser, XMLAdapter } =
-    await import("@bedrock-engineer/bro-xml-parser");
-  const data = new BROParser(new XMLAdapter()).parse(xml);
-  if (
-    isCPTData(data) ||
-    isBHRGTData(data) ||
-    isBHRGData(data) ||
-    isGMWData(data) ||
-    isGLDData(data)
-  ) {
-    return data;
-  }
-  throw new Error("unknownBROFileType");
+  // Dynamically imported so the parser (and its object schemas) is split out of
+  // the initial bundle and only fetched when a file is actually parsed. It reads
+  // every BRO type the app displays, and throws a `BROParseError` with code
+  // `UNKNOWN_BRO_TYPE` for any other.
+  const { parse } = await import("@bedrock-engineer/bro-xml-parser");
+  return parse(xml);
 }
 
 /**
  * Type guard for CPT data
  */
 export function isCPTData(data: LoadedData): data is CPTData {
-  return "meta" in data && data.meta.dataType === "CPT";
+  return "broType" in data && data.broType === "CPT";
 }
 
 /**
  * Type guard for BHR-GT (geotechnical borehole) data
  */
 export function isBHRGTData(data: LoadedData): data is BHRGTData {
-  return "meta" in data && data.meta.dataType === "BHR-GT";
+  return "broType" in data && data.broType === "BHR-GT";
 }
 
 /**
  * Type guard for BHR-G (geological borehole) data
  */
 export function isBHRGData(data: LoadedData): data is BHRGData {
-  return "meta" in data && data.meta.dataType === "BHR-G";
+  return "broType" in data && data.broType === "BHR-G";
 }
 
 /**
  * Type guard for GMW (groundwater monitoring well) data
  */
 export function isGMWData(data: LoadedData): data is GMWData {
-  return "meta" in data && data.meta.dataType === "GMW";
+  return "broType" in data && data.broType === "GMW";
 }
 
 /**
  * Type guard for GLD (groundwater level research) data
  */
 export function isGLDData(data: LoadedData): data is GLDData {
-  return "meta" in data && data.meta.dataType === "GLD";
+  return "broType" in data && data.broType === "GLD";
 }
 
 /**
@@ -173,7 +145,7 @@ export function isGLDData(data: LoadedData): data is GLDData {
  */
 export function getFileType(data: LoadedData): FileType {
   if (!isGefFile(data)) {
-    return data.meta.dataType;
+    return data.broType;
   }
   switch (data.dataType) {
     case "GEF-CPT": {
@@ -189,25 +161,24 @@ export function getFileType(data: LoadedData): FileType {
 }
 
 /**
- * Get the final depth from any BRO data type, with the unit the XML declares.
- * GMW and GLD have no single survey depth, so they return null.
+ * The final depth from any BRO data type, in metres (the unit BRO fixes). GMW and
+ * GLD have no single survey depth, so they return null.
  */
-export function getFinalDepth(data: LoadedData): Measure | null {
+export function getFinalDepth(data: LoadedData): number | null {
   if (isGefFile(data)) {
-    const depth = getGefFinalDepth(data);
-    return depth === null ? null : { value: depth, uom: "m" };
+    return getGefFinalDepth(data);
   }
   if (isCPTData(data)) {
-    return data.conePenetrometerSurvey?.trajectory?.finalDepth ?? null;
+    return data.conePenetrometerSurvey.trajectory.finalDepth;
   }
   if ("boring" in data) {
-    return data.boring?.finalDepthBoring ?? null;
+    return data.boring.finalDepthBoring;
   }
   return null;
 }
 
 /**
- * Delivered location, falling back to the standardized (ETRS89) location.
+ * Delivered location.
  * GLD has no location of its own (it references a GMW well), so returns null.
  */
 export function getLocation(data: LoadedData): Location | null {
@@ -215,36 +186,31 @@ export function getLocation(data: LoadedData): Location | null {
     return getGefLocation(data);
   }
   if ("deliveredLocation" in data) {
-    return (
-      data.deliveredLocation?.location ??
-      data.standardizedLocation?.location ??
-      null
-    );
+    return data.deliveredLocation.location;
   }
   return null;
 }
 
 /**
- * Surface (ground) level relative to the vertical datum (usually NAP).
+ * Surface (ground) level relative to the vertical datum (usually NAP), in
+ * metres.
  *
  * For a GMW the maaiveld is its own `groundLevelPosition`; `offset` there is the
  * local reference point's offset (often 0, coinciding with NAP), not the ground
  * level. For CPT/BHR the delivered vertical `offset` is the surface level.
  */
-export function getSurfaceLevel(data: LoadedData): Measure | null {
+export function getSurfaceLevel(data: LoadedData): number | null {
   if (isGefFile(data)) {
-    const level = getGefSurfaceLevel(data);
-    return level === null ? null : { value: level.value, uom: "m" };
+    return getGefSurfaceLevel(data)?.value ?? null;
   }
   if (isGMWData(data)) {
     return (
-      data.deliveredVerticalPosition?.groundLevelPosition ??
-      data.deliveredVerticalPosition?.offset ??
-      null
+      data.deliveredVerticalPosition.groundLevelPosition ??
+      data.deliveredVerticalPosition.offset
     );
   }
   if ("deliveredVerticalPosition" in data) {
-    return data.deliveredVerticalPosition?.offset ?? null;
+    return data.deliveredVerticalPosition.offset;
   }
   return null;
 }
@@ -257,7 +223,7 @@ export function getVerticalDatum(data: LoadedData): string | null {
     return getGefSurfaceLevel(data)?.datum ?? null;
   }
   if ("deliveredVerticalPosition" in data) {
-    return data.deliveredVerticalPosition?.verticalDatum?.code ?? null;
+    return data.deliveredVerticalPosition.verticalDatum.code;
   }
   return null;
 }
@@ -277,26 +243,28 @@ export function getMeasurements(data: AnyCPTData): Array<CPTMeasurement> {
   if (isGefCPTData(data)) {
     return data.measurements;
   }
-  return (
-    data.conePenetrometerSurvey?.conePenetrationTest?.measurements ??
-    NO_MEASUREMENTS
-  );
+  return data.conePenetrometerSurvey.conePenetrationTest.cptResult;
 }
 
-const NO_MEASUREMENTS: Array<CPTMeasurement> = [];
+/**
+ * A dissipation test from BRO XML or a GEF-DISS file. A BRO test is one as the
+ * parser gives it; a GEF file can lack the depth (in metres) and the time.
+ */
+export interface DissipationTest {
+  penetrationLength: number | null;
+  phenomenonTime: CPT.TimeInstant | null;
+  disResult: Array<DissipationRow>;
+}
+
+/** One row of a dissipation test: BRO's `DissipationTestResultRecord`. */
+export type DissipationRow = CPT.DissipationTestResultRecord;
 
 /**
  * CPT dissipation tests
  */
 export function getDissipationTests(data: CPTData): Array<DissipationTest> {
-  return data.conePenetrometerSurvey?.dissipationTest ?? NO_DISSIPATION_TESTS;
+  return data.conePenetrometerSurvey.dissipationTest;
 }
-
-type DissipationTest = NonNullable<
-  CPTData["conePenetrometerSurvey"]
->["dissipationTest"][number];
-
-const NO_DISSIPATION_TESTS: Array<DissipationTest> = [];
 
 /** A layer removed before the CPT (voorontgraving), from BRO XML or GEF */
 export interface RemovedLayer {
@@ -319,7 +287,7 @@ export function getRemovedLayers(data: AnyCPTData): Array<RemovedLayer> {
           lowerBoundary: layer.depthBottom,
           description: layer.description,
         }))
-      : unwrapBoundaries(data.additionalInvestigation?.removedLayer ?? []),
+      : (data.additionalInvestigation?.removedLayer ?? []),
   );
 }
 
@@ -348,8 +316,8 @@ export function getDescriptiveLog(
 }
 
 /**
- * Described layers of a descriptive log (the first by default). Layers without
- * both boundaries cannot be placed on a depth axis and are left out.
+ * Described layers of a descriptive log (the first by default), with their
+ * boundaries in metres.
  */
 export function getLayers(data: BHRGTData, logIndex?: number): Array<BoreLayer>;
 export function getLayers(
@@ -360,54 +328,31 @@ export function getLayers(
   data: BHRGTData | BHRGData,
   logIndex = 0,
 ): Array<BoreLayer> | Array<BHRGBoreLayer> {
-  return boundedLayersOf(data, logIndex) as
-    Array<BoreLayer> | Array<BHRGBoreLayer>;
+  return (
+    data.boreholeSampleDescription?.descriptiveBoreholeLog[logIndex]?.layer ??
+    NO_LAYERS
+  );
 }
+
+const NO_LAYERS: Array<BoreLayer> = [];
 
 /**
  * Depth extent `[min, max]` across *every* descriptive log, so switching logs
  * keeps the depth axis fixed (both logs plot on the same scale). `[0, 0]` when
- * no log has bounded layers.
+ * no log has layers.
  */
 export function getDepthRange(data: BHRGTData | BHRGData): [number, number] {
-  const logCount =
-    data.boreholeSampleDescription?.descriptiveBoreholeLog.length ?? 0;
   let lo = Infinity;
   let hi = -Infinity;
-  for (let index = 0; index < logCount; index++) {
-    for (const layer of boundedLayersOf(data, index)) {
+  for (const log of data.boreholeSampleDescription?.descriptiveBoreholeLog ??
+    []) {
+    for (const layer of log.layer) {
       lo = Math.min(lo, layer.upperBoundary);
       hi = Math.max(hi, layer.lowerBoundary);
     }
   }
   return lo <= hi ? [lo, hi] : [0, 0];
 }
-
-/** Shared per-`(data, logIndex)` cache for the bounded layers of one log. */
-function boundedLayersOf(
-  data: BHRGTData | BHRGData,
-  logIndex: number,
-): Array<BoundedLayer<BHRGTLayer | BHRGLayer>> {
-  let byIndex = layerCache.get(data);
-  if (byIndex === undefined) {
-    byIndex = new Map();
-    layerCache.set(data, byIndex);
-  }
-  let value = byIndex.get(logIndex);
-  if (value === undefined) {
-    const layers: Array<BHRGTLayer | BHRGLayer> =
-      data.boreholeSampleDescription?.descriptiveBoreholeLog[logIndex]?.layer ??
-      [];
-    value = unwrapBoundaries(layers);
-    byIndex.set(logIndex, value);
-  }
-  return value;
-}
-
-const layerCache = new WeakMap<
-  BHRGTData | BHRGData,
-  Map<number, Array<BoundedLayer<BHRGTLayer | BHRGLayer>>>
->();
 
 /**
  * Derived arrays are cached per parsed object so their identity is stable
@@ -426,13 +371,10 @@ function memoize<K extends object, V>(
   return value;
 }
 
-type BHRGTLayer = BHRGTLog["layer"][number];
-type BHRGLayer = BHRGLog["layer"][number];
-
-/** A BHR-GT layer with known boundaries */
-export type BoreLayer = BoundedLayer<BHRGTLayer>;
-/** A BHR-G layer with known boundaries */
-export type BHRGBoreLayer = BoundedLayer<BHRGLayer>;
+/** A BHR-GT layer */
+export type BoreLayer = BHRGTLog["layer"][number];
+/** A BHR-G layer */
+export type BHRGBoreLayer = BHRGLog["layer"][number];
 
 type BHRGTLog = NonNullable<
   BHRGTData["boreholeSampleDescription"]
@@ -441,32 +383,3 @@ type BHRGTLog = NonNullable<
 type BHRGLog = NonNullable<
   BHRGData["boreholeSampleDescription"]
 >["descriptiveBoreholeLog"][number];
-
-/**
- * A layer with both boundaries known — required to draw it. The parser gives
- * boundaries as `Measure` (value + uom); they are unwrapped to plain numbers
- * (meters, per the BRO schema) here so plotting code can do arithmetic on them.
- */
-type BoundedLayer<T extends { upperBoundary: Measure | null }> = Omit<
-  T,
-  "upperBoundary" | "lowerBoundary"
-> & {
-  upperBoundary: number;
-  lowerBoundary: number;
-};
-
-function unwrapBoundaries<
-  T extends { upperBoundary: Measure | null; lowerBoundary: Measure | null },
->(layers: Array<T>): Array<BoundedLayer<T>> {
-  const bounded: Array<BoundedLayer<T>> = [];
-  for (const layer of layers) {
-    if (layer.upperBoundary !== null && layer.lowerBoundary !== null) {
-      bounded.push({
-        ...layer,
-        upperBoundary: layer.upperBoundary.value,
-        lowerBoundary: layer.lowerBoundary.value,
-      });
-    }
-  }
-  return bounded;
-}
