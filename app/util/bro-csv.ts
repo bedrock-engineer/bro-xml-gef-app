@@ -1,3 +1,8 @@
+import {
+  BHRG_UNITS,
+  BHRGT_UNITS,
+  CPT_UNITS,
+} from "@bedrock-engineer/bro-xml-parser";
 import { csvFormat } from "d3-dsv";
 import {
   type BHRGData,
@@ -6,6 +11,7 @@ import {
   type GLDData,
   getMeasurements,
 } from "~/types/bro-data";
+import { getObservationType } from "~/util/gld";
 
 /** The BRO types with a table worth exporting; a GMW is metadata only. */
 export type CsvBROData = CPTData | BHRGTData | BHRGData | GLDData;
@@ -13,40 +19,48 @@ export type CsvBROData = CPTData | BHRGTData | BHRGData | GLDData;
 type Cell = string | number | boolean;
 type Row = Record<string, Cell>;
 
+/** The units of a record's numbers, in its shape (the parser's `*_UNITS`). */
+type Units = string | { readonly [field: string]: Units };
+
 /**
  * The object's data as CSV, one row per measurement, layer or observation
  * point. Values are the BRO codes and numbers as registered.
  */
 export function broToCsv(data: CsvBROData): string {
-  switch (data.dataType) {
+  switch (data.broType) {
     case "CPT": {
-      return csvFormat(getMeasurements(data).map((row) => flattenRow(row)));
+      const units =
+        CPT_UNITS.conePenetrometerSurvey.conePenetrationTest.cptResult;
+      return csvFormat(
+        getMeasurements(data).map((row) => flattenRow(row, units)),
+      );
     }
     case "BHR-GT":
     case "BHR-G": {
+      const units = (data.broType === "BHR-GT" ? BHRGT_UNITS : BHRG_UNITS)
+        .boreholeSampleDescription.descriptiveBoreholeLog.layer;
       const logs = data.boreholeSampleDescription?.descriptiveBoreholeLog ?? [];
       // Most boreholes have one log; only number them when there are more.
       const multipleLogs = logs.length > 1;
       return csvFormat(
         logs.flatMap((log, index) =>
           log.layer.map((layer) =>
-            flattenRow(layer, multipleLogs ? { log: index + 1 } : {}),
+            flattenRow(layer, units, multipleLogs ? { log: index + 1 } : {}),
           ),
         ),
       );
     }
     case "GLD": {
       return csvFormat(
-        data.observation.flatMap((observation, index) =>
-          observation.points.map((point) =>
-            flattenRow(point, {
+        data.observation.flatMap((observation, index) => {
+          const type = getObservationType(observation);
+          return observation.result.point.map((point) =>
+            flattenRow(point, undefined, {
               observation: index + 1,
-              ...(observation.observationType
-                ? { observationType: observation.observationType }
-                : {}),
+              ...(type ? { observationType: type.code } : {}),
             }),
-          ),
-        ),
+          );
+        }),
       );
     }
   }
@@ -54,29 +68,38 @@ export function broToCsv(data: CsvBROData): string {
 
 /**
  * Flatten a parsed record into one CSV row. Nested fields get dotted column
- * names, a measure puts its unit in the column name (`upperBoundary (m)`),
- * a coded value keeps only its code (the codeSpace is the same throughout),
- * lists of codes are joined, and lists of records are numbered
- * (`thinStratum[1].…`). Absent values are left out, so columns that are empty
- * throughout don't appear at all.
+ * names, a number puts its unit in the column name (`upperBoundary (m)`): the
+ * unit BRO fixes for it, from `units`, or a measure's own; a coded value keeps
+ * only its code (the codeSpace is the same throughout), lists of codes are
+ * joined, and lists of records are numbered (`thinStratum[1].…`). Absent values
+ * are left out, so columns that are empty throughout don't appear at all.
  */
-function flattenRow(record: object, leading: Row = {}): Row {
+function flattenRow(
+  record: object,
+  units: Units | undefined,
+  leading: Row = {},
+): Row {
   const row: Row = { ...leading };
-  flattenInto(record, "", row);
+  flattenInto(record, "", units, row);
   return row;
 }
 
-function flattenInto(input: unknown, key: string, row: Row): void {
+function flattenInto(
+  input: unknown,
+  key: string,
+  units: Units | undefined,
+  row: Row,
+): void {
   const value = unwrapCode(input);
   if (value === null || value === undefined) {
     return;
   }
-  if (value instanceof Date) {
-    row[key] = value.toISOString();
+  if (typeof value === "number" && typeof units === "string") {
+    row[unitColumn(key, units)] = value;
     return;
   }
   if (isMeasure(value)) {
-    row[`${key} (${value.uom})`] = value.value;
+    row[unitColumn(key, value.uom)] = value.value;
     return;
   }
   if (Array.isArray(value)) {
@@ -87,14 +110,20 @@ function flattenInto(input: unknown, key: string, row: Row): void {
       }
       return;
     }
+    // An array's units are those of its items.
     for (const [index, item] of items.entries()) {
-      flattenInto(item, `${key}[${index + 1}]`, row);
+      flattenInto(item, `${key}[${index + 1}]`, units, row);
     }
     return;
   }
   if (typeof value === "object") {
     for (const [childKey, child] of Object.entries(value)) {
-      flattenInto(child, key ? `${key}.${childKey}` : childKey, row);
+      flattenInto(
+        child,
+        key ? `${key}.${childKey}` : childKey,
+        typeof units === "object" ? units[childKey] : undefined,
+        row,
+      );
     }
     return;
   }
@@ -105,6 +134,11 @@ function flattenInto(input: unknown, key: string, row: Row): void {
   ) {
     row[key] = value;
   }
+}
+
+/** A column with its unit; a dimensionless number ("1") has none. */
+function unitColumn(key: string, uom: string): string {
+  return uom === "1" ? key : `${key} (${uom})`;
 }
 
 /** A `{ code, codeSpace }` reference code as its bare code */

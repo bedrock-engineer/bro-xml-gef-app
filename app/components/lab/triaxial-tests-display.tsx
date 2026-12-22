@@ -1,7 +1,7 @@
-import type { ShearStressChangeDuringLoadingDetermination } from "@bedrock-engineer/bro-xml-parser";
+import { BHRGT_UNITS, type BHRGT } from "@bedrock-engineer/bro-xml-parser";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { formatCode } from "~/util/format";
+import { formatCode, formatQuantity } from "~/util/format";
 import { CHART_COLORS, type TranslateFunction } from "~/util/plot-config";
 import { PlotFigure } from "~/components/plot-figure";
 import {
@@ -9,64 +9,110 @@ import {
   buildStressPathPlot,
   buildTriaxialMohrCirclesPlot,
   buildTriaxialStressStrainPlot,
+  buildVolumetricChangeStrainPlot,
   computeMohrCircles,
+  findPeak,
+  followsStressDefinitions,
 } from "./triaxial-tests-plots";
+import { SeriesHeading, specimenDepth } from "./series-heading";
+import type { Specimen } from "./test-series";
 import {
   booleanRow,
   ConditionRows,
-  measureRow,
+  quantityRow,
   TestConditions,
 } from "./test-conditions";
 
+const UNITS =
+  BHRGT_UNITS.boreholeSampleAnalysis.investigatedInterval
+    .shearStressChangeDuringLoadingDetermination;
+const SPECIMEN_UNITS = UNITS.madeSpecimenForLoading;
+const SATURATION_UNITS = UNITS.saturationStageAtLoading;
+const CONSOLIDATION_UNITS = UNITS.consolidationStageAtLoading;
+const RECORD_UNITS = UNITS.loadStage.shearStressChangeDuringLoading;
+
 interface TriaxialTestsDisplayProps {
-  tests: Array<ShearStressChangeDuringLoadingDetermination>;
+  /** The specimens of one test series (see `testSeries`), or a single test */
+  specimens: Array<Specimen<BHRGT.ShearStressChangeDuringLoadingDetermination>>;
   baseFilename: string;
 }
 export function TriaxialTestsDisplay({
-  tests,
+  specimens,
   baseFilename,
 }: TriaxialTestsDisplayProps) {
   const { t } = useTranslation();
+  const tests = useMemo(
+    () => specimens.map((specimen) => specimen.test),
+    [specimens],
+  );
 
   // Mohr circle data per test (also drives the legend and details below)
   const mohrCircles = useMemo(() => computeMohrCircles(tests), [tests]);
 
   const testsWithData = tests.filter(
-    (test) => test.loadStage?.shearStressChangeDuringLoading.length,
+    (test) => test.loadStage.shearStressChangeDuringLoading.length > 0,
+  );
+  // Specimens (numbered as in the list below) whose stress records break
+  // BRO's definitions; the stress charts leave them out.
+  const brokenSpecimens = tests.flatMap((test, index) =>
+    followsStressDefinitions(test) ? [] : [index + 1],
+  );
+  const hasStressData = testsWithData.some((test) =>
+    followsStressDefinitions(test),
+  );
+  // An unconsolidated undrained series gives the undrained shear strength,
+  // not an effective-stress envelope.
+  const unconsolidatedUndrained = tests.every(
+    (test) =>
+      test.determinationMethod.code === "belastenOngeconsolideerdOngedraineerd",
   );
 
-  const hasPorePressureData = testsWithData.some((test) =>
-    test.loadStage?.shearStressChangeDuringLoading.some(
-      (p) => p.porePressure != null,
-    ),
-  );
+  const hasRecordsWith = (
+    field: "poreWaterPressureDifference" | "volumetricChange",
+  ) =>
+    testsWithData.some((test) =>
+      test.loadStage.shearStressChangeDuringLoading.some(
+        (record) => record[field] !== null,
+      ),
+    );
+  // Undrained tests record Δu, drained tests the volumetric change.
+  const hasPorePressureData = hasRecordsWith("poreWaterPressureDifference");
+  const hasVolumetricChangeData = hasRecordsWith("volumetricChange");
 
   return (
     <div className="border border-gray-5 rounded-sm p-4">
       <h4 className="font-medium mbe-3">{t("triaxialTests")}</h4>
+      <SeriesHeading specimens={specimens} />
 
-      <p className="text-sm text-gray-11 mbe-4">
-        {tests.length} {t("testsPerformed")}
-      </p>
+      {brokenSpecimens.length > 0 && (
+        <div className="mbe-4 p-3 bg-amber-50 border border-amber-200 rounded-sm text-sm text-amber-800">
+          {t("triaxialStressDefinitionsBroken", {
+            count: brokenSpecimens.length,
+            specimens: brokenSpecimens.join(", "),
+          })}
+        </div>
+      )}
 
       {testsWithData.length > 0 && (
         <>
           {/* Two charts side by side */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mbe-4">
             {/* Stress-strain chart */}
-            <div>
-              <h5 className="text-sm font-medium mbe-2 text-center">
-                {t("stressStrainCurves")}
-              </h5>
+            {hasStressData && (
+              <div>
+                <h5 className="text-sm font-medium mbe-2 text-center">
+                  {t("stressStrainCurves")}
+                </h5>
 
-              <PlotFigure
-                render={() =>
-                  buildTriaxialStressStrainPlot(tests, t as TranslateFunction)
-                }
-                deps={[tests, t]}
-                filename={`${baseFilename}-stress-strain`}
-              />
-            </div>
+                <PlotFigure
+                  render={() =>
+                    buildTriaxialStressStrainPlot(tests, t as TranslateFunction)
+                  }
+                  deps={[tests, t]}
+                  filename={`${baseFilename}-stress-strain`}
+                />
+              </div>
+            )}
 
             {/* Mohr circles chart */}
             {mohrCircles.length > 0 && (
@@ -79,20 +125,21 @@ export function TriaxialTestsDisplay({
                   render={() =>
                     buildTriaxialMohrCirclesPlot(
                       mohrCircles,
+                      !unconsolidatedUndrained,
                       t as TranslateFunction,
                     )
                   }
-                  deps={[mohrCircles, t]}
+                  deps={[mohrCircles, unconsolidatedUndrained, t]}
                   filename={`${baseFilename}-mohr`}
                 />
               </div>
             )}
 
-            {/* Pore pressure chart (undrained tests) */}
+            {/* Excess pore pressure chart (undrained tests) */}
             {hasPorePressureData && (
               <div>
                 <h5 className="text-sm font-medium mbe-2 text-center">
-                  {t("porePressure")}
+                  {t("excessPorePressure")}
                 </h5>
 
                 <PlotFigure
@@ -105,8 +152,28 @@ export function TriaxialTestsDisplay({
               </div>
             )}
 
-            {/* Effective stress paths (needs pore pressure) */}
-            {hasPorePressureData && (
+            {/* Volumetric change chart (drained tests) */}
+            {hasVolumetricChangeData && (
+              <div>
+                <h5 className="text-sm font-medium mbe-2 text-center">
+                  {t("volumetricChange")}
+                </h5>
+
+                <PlotFigure
+                  render={() =>
+                    buildVolumetricChangeStrainPlot(
+                      tests,
+                      t as TranslateFunction,
+                    )
+                  }
+                  deps={[tests, t]}
+                  filename={`${baseFilename}-volumetric-change`}
+                />
+              </div>
+            )}
+
+            {/* Effective stress paths, from the records' effective stresses */}
+            {hasStressData && (
               <div>
                 <h5 className="text-sm font-medium mbe-2 text-center">
                   {t("effectiveStressPaths")}
@@ -123,12 +190,13 @@ export function TriaxialTestsDisplay({
             )}
           </div>
 
-          {/* Legend */}
+          {/* Legend: each specimen by its depth and consolidation stress */}
           <div className="flex flex-wrap gap-4 justify-center text-sm mbe-4">
             {testsWithData.map((test, index) => {
-              const cellPressure =
-                test.loadStage?.shearStressChangeDuringLoading[0]?.cellPressure;
+              const confiningStress =
+                test.consolidationStageAtLoading?.horizontalConsolidationStress;
               const originalIndex = tests.indexOf(test);
+              const specimen = specimens[originalIndex];
               return (
                 <div key={index} className="flex items-center gap-2">
                   <div
@@ -140,10 +208,12 @@ export function TriaxialTestsDisplay({
                     }}
                   ></div>
                   <span>
-                    σ₃ = {cellPressure ?? "?"} kPa
-                    {test.determinationMethod
-                      ? ` (${formatCode(test.determinationMethod)})`
-                      : ""}
+                    {specimen && `${specimenDepth(specimen)}: `}σ′h,c ={" "}
+                    {formatQuantity(
+                      confiningStress,
+                      CONSOLIDATION_UNITS.horizontalConsolidationStress,
+                    ) ?? "?"}{" "}
+                    ({formatCode(test.determinationMethod)})
                   </span>
                 </div>
               );
@@ -156,6 +226,11 @@ export function TriaxialTestsDisplay({
       <div className="mbs-4 space-y-3">
         {tests.map((test, index) => {
           const circle = mohrCircles.find((c) => c.testIndex === index);
+          // The undrained shear strength of a UU test is its peak shear stress
+          const undrainedStrength =
+            unconsolidatedUndrained && followsStressDefinitions(test)
+              ? findPeak(test)?.shearStress
+              : undefined;
           const saturation = test.saturationStageAtLoading;
           const consolidation = test.consolidationStageAtLoading;
           const specimen = test.madeSpecimenForLoading;
@@ -170,62 +245,94 @@ export function TriaxialTestsDisplay({
                   }}
                 ></div>
                 <span className="font-medium">
-                  {t("test")} {index + 1}
-                  {test.determinationMethod
-                    ? `: ${formatCode(test.determinationMethod)}`
-                    : ""}
+                  {t("labSpecimen")} {index + 1}
+                  {specimens[index] &&
+                    ` (${specimenDepth(specimens[index])})`}:{" "}
+                  {formatCode(test.determinationMethod)}
                 </span>
               </div>
 
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
                 <ConditionRows
                   rows={[
-                    measureRow(t("specimenDiameter"), test.beginDiameter),
-                    measureRow(t("specimenHeight"), test.beginHeight),
+                    quantityRow(
+                      t("specimenDiameter"),
+                      test.beginDiameter,
+                      UNITS.beginDiameter,
+                    ),
+                    quantityRow(
+                      t("specimenHeight"),
+                      test.beginHeight,
+                      UNITS.beginHeight,
+                    ),
                     circle && {
-                      label: "σ₃ / σ₁",
-                      value: `${circle.sigma3} / ${circle.sigma1.toFixed(0)} kPa`,
+                      label: t("principalStressesAtPeak"),
+                      // σ′₁ and σ′₃ follow from the records' effective vertical and shear stress
+                      value: `${formatQuantity(circle.sigma3, RECORD_UNITS.verticalStress, 0)} / ${formatQuantity(circle.sigma1, RECORD_UNITS.verticalStress, 0)}`,
                     },
-                    measureRow(t("waterContent"), specimen?.waterContent, 1),
-                    measureRow(
+                    quantityRow(
+                      `${t("undrainedShearStrength")} cu`,
+                      undrainedStrength,
+                      RECORD_UNITS.shearStress,
+                      1,
+                    ),
+                    quantityRow(
+                      t("waterContent"),
+                      specimen?.waterContent,
+                      SPECIMEN_UNITS.waterContent,
+                      1,
+                    ),
+                    quantityRow(
                       t("bulkDensity"),
                       specimen?.volumetricMassDensity,
+                      SPECIMEN_UNITS.volumetricMassDensity,
                       3,
                     ),
-                    measureRow(
+                    quantityRow(
                       t("dryBulkDensity"),
                       specimen?.dryVolumetricMassDensity,
+                      SPECIMEN_UNITS.dryVolumetricMassDensity,
                       3,
                     ),
-                    measureRow(t("backPressure"), saturation?.backPressure),
-                    measureRow(
+                    quantityRow(
+                      t("backPressure"),
+                      saturation?.backPressure,
+                      SATURATION_UNITS.backPressure,
+                    ),
+                    quantityRow(
                       t("effectivePressure"),
                       saturation?.effectivePressure,
+                      SATURATION_UNITS.effectivePressure,
                     ),
-                    measureRow(
+                    quantityRow(
                       t("skemptonBCoefficient"),
-                      saturation?.skemptonBCoefficient,
+                      saturation?.skemptonB_Coefficient,
+                      SATURATION_UNITS.skemptonB_Coefficient,
                       2,
                     ),
-                    measureRow(
+                    quantityRow(
                       t("verticalConsolidationStress"),
                       consolidation?.verticalConsolidationStress,
+                      CONSOLIDATION_UNITS.verticalConsolidationStress,
                     ),
-                    measureRow(
+                    quantityRow(
                       t("horizontalConsolidationStress"),
                       consolidation?.horizontalConsolidationStress,
+                      CONSOLIDATION_UNITS.horizontalConsolidationStress,
                     ),
-                    measureRow(
+                    quantityRow(
                       t("lateralEarthPressureCoefficient"),
                       consolidation?.lateralEarthPressureCoefficient,
+                      CONSOLIDATION_UNITS.lateralEarthPressureCoefficient,
                       2,
                     ),
-                    measureRow(
+                    quantityRow(
                       t("strainAfterConsolidation"),
                       consolidation?.verticalStrain,
+                      CONSOLIDATION_UNITS.verticalStrain,
                       2,
                     ),
-                    test.loadStage && {
+                    {
                       label: t("dataPoints"),
                       value:
                         test.loadStage.shearStressChangeDuringLoading.length,
@@ -260,9 +367,10 @@ export function TriaxialTestsDisplay({
                     test.cellDeformationApplied,
                     t,
                   ),
-                  measureRow(
+                  quantityRow(
                     t("membraneThickness"),
-                    test.membraneCorrection?.thickness,
+                    test.membraneCorrection.thickness,
+                    UNITS.membraneCorrection.thickness,
                   ),
                   booleanRow(t("porousDiscWet"), saturation?.porousDiscWet, t),
                   booleanRow(
@@ -285,13 +393,15 @@ export function TriaxialTestsDisplay({
                     saturation?.cellPressureAutomaticallyControlled,
                     t,
                   ),
-                  measureRow(
+                  quantityRow(
                     t("stressDifference"),
                     saturation?.stressDifference,
+                    SATURATION_UNITS.stressDifference,
                   ),
-                  measureRow(
+                  quantityRow(
                     t("strainAfterSaturation"),
                     saturation?.verticalStrain,
+                    SATURATION_UNITS.verticalStrain,
                     2,
                   ),
                   booleanRow(

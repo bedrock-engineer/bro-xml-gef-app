@@ -43,9 +43,7 @@ export function GmwSchematic({
   }
 
   const hasElectrodes = data.monitoringTube.some((tube) =>
-    tube.geoOhmCable.some((cable) =>
-      cable.electrode.some((electrode) => electrode.electrodePosition !== null),
-    ),
+    tube.geoOhmCable.some((cable) => cable.electrode.length > 0),
   );
 
   const legendEntries: Array<{ color: string; label: string }> = [

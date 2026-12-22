@@ -1,5 +1,6 @@
-import type { ShearStressChangeDuringLoadingDetermination } from "@bedrock-engineer/bro-xml-parser";
+import { BHRGT_UNITS, type BHRGT } from "@bedrock-engineer/bro-xml-parser";
 import * as Plot from "@observablehq/plot";
+import { formatQuantity, withUnit } from "~/util/format";
 import {
   CHART_COLORS,
   createWatermarkMark,
@@ -7,51 +8,85 @@ import {
   type TranslateFunction,
 } from "~/util/plot-config";
 
+/** The units of the load-stage records, which every plot here draws from. */
+const RECORD_UNITS =
+  BHRGT_UNITS.boreholeSampleAnalysis.investigatedInterval
+    .shearStressChangeDuringLoadingDetermination.loadStage
+    .shearStressChangeDuringLoading;
+
+/** The cohesion is a shear stress, in the unit of the records' shear stress. */
+const STRESS_UNIT = RECORD_UNITS.shearStress;
+
 interface MohrCircleData {
-  sigma3: number; // confining pressure
-  sigma1: number; // major principal stress at failure
-  /** Pore pressure at peak deviator stress (undrained tests), for σ' = σ - u */
-  porePressureAtFailure: number | null;
+  sigma3: number; // minor effective principal stress at failure, σ′v − 2τ
+  sigma1: number; // major effective principal stress at failure, σ′v
   color: string;
   testIndex: number;
 }
 
-/** Derive the Mohr-circle endpoints (σ₃, σ₁) at peak deviator stress per test. */
+/** The load-stage record with the highest shear stress, null without records. */
+export function findPeak(
+  test: BHRGT.ShearStressChangeDuringLoadingDetermination,
+): BHRGT.ShearStressAtSpecificLoad | null {
+  let peak: BHRGT.ShearStressAtSpecificLoad | null = null;
+  for (const record of test.loadStage.shearStressChangeDuringLoading) {
+    if (peak === null || record.shearStress > peak.shearStress) {
+      peak = record;
+    }
+  }
+  return peak;
+}
+
+/**
+ * Whether the records follow BRO's definitions of their stresses (catalogue
+ * 6.3.63): the effective vertical stress σ′v (= σ′₁) and the shear stress
+ * τ = (σ′₁ − σ′₃)/2, half the difference of the vertical and horizontal stress.
+ * Then σ′₃ = σ′v − 2τ, an effective stress, which cannot be clearly negative.
+ * Some files hold other quantities in these columns (the deviator stress and
+ * the mean effective stress), which puts σ′₃ far below zero at peak. The
+ * tolerance allows for measurement noise near σ′₃ = 0. A test without records
+ * has nothing that breaks them.
+ */
+export function followsStressDefinitions(
+  test: BHRGT.ShearStressChangeDuringLoadingDetermination,
+): boolean {
+  const peak = findPeak(test);
+  if (peak === null) {
+    return true;
+  }
+  const tolerance = Math.max(2, 0.02 * peak.verticalStress);
+  return peak.verticalStress - 2 * peak.shearStress >= -tolerance;
+}
+
+/**
+ * The tests whose stress records can be drawn: those that follow BRO's
+ * definitions. The others keep their place, as null, so each test keeps its
+ * index and color.
+ */
+function drawableTests(
+  tests: Array<BHRGT.ShearStressChangeDuringLoadingDetermination>,
+): Array<BHRGT.ShearStressChangeDuringLoadingDetermination | null> {
+  return tests.map((test) => (followsStressDefinitions(test) ? test : null));
+}
+
+/**
+ * Derive the Mohr-circle endpoints at peak shear stress per test, σ′₁ = σ′v
+ * and σ′₃ = σ′v − 2τ (see `followsStressDefinitions`). The pore water pressure
+ * difference is already in them. Tests that break the definitions get none.
+ */
 export function computeMohrCircles(
-  tests: Array<ShearStressChangeDuringLoadingDetermination>,
+  tests: Array<BHRGT.ShearStressChangeDuringLoadingDetermination>,
 ): Array<MohrCircleData> {
-  return tests
+  return drawableTests(tests)
     .map((test, testIndex) => {
-      const loadStageData = test.loadStage?.shearStressChangeDuringLoading;
-      if (!loadStageData || loadStageData.length === 0) {
-        return null;
-      }
-
-      // Find peak deviator stress
-      let maxDeviator = 0;
-      let sigma3 = loadStageData[0]?.cellPressure ?? 0;
-      let porePressureAtFailure: number | null = null;
-
-      for (const point of loadStageData) {
-        if (
-          point.deviatorStress != null &&
-          point.cellPressure != null &&
-          point.deviatorStress > maxDeviator
-        ) {
-          maxDeviator = point.deviatorStress;
-          sigma3 = point.cellPressure;
-          porePressureAtFailure = point.porePressure ?? null;
-        }
-      }
-
-      if (maxDeviator === 0) {
+      const peak = test && findPeak(test);
+      if (peak === null || peak.shearStress <= 0) {
         return null;
       }
 
       return {
-        sigma3,
-        sigma1: sigma3 + maxDeviator, // σ1 = σ3 + (σ1 - σ3)
-        porePressureAtFailure,
+        sigma3: peak.verticalStress - 2 * peak.shearStress,
+        sigma1: peak.verticalStress,
         color: CHART_COLORS[testIndex % CHART_COLORS.length],
         testIndex,
       };
@@ -60,21 +95,18 @@ export function computeMohrCircles(
 }
 
 interface MohrEnvelope {
-  /** Cohesion intercept c (kPa) */
+  /** Cohesion intercept c, in the records' stress unit */
   cohesion: number;
   /** Friction angle φ (degrees) */
   phi: number;
   /** tan(φ) — slope of the envelope in τ-σ space */
   tanPhi: number;
-  /** Whether the fit used effective stresses (σ' = σ - u) */
-  effective: boolean;
 }
 
 /**
  * Fit a Mohr-Coulomb envelope tangent to the circles by linear regression in
- * s-t space (s = (σ₁+σ₃)/2, t = (σ₁-σ₃)/2): sin φ = slope, c = intercept/cos φ.
- * Uses effective stresses when every circle has a pore pressure at failure
- * (s' = s - u; t is unaffected). A negative cohesion is clamped by refitting
+ * s′-t space (s′ = (σ′₁+σ′₃)/2, t = (σ′₁-σ′₃)/2): sin φ′ = slope,
+ * c′ = intercept/cos φ′. A negative cohesion is clamped by refitting
  * through the origin. Returns null when there are fewer than two circles or
  * the fit is degenerate (slope outside (0, 1)).
  */
@@ -85,14 +117,10 @@ function fitMohrEnvelope(
     return null;
   }
 
-  const effective = mohrCircles.every((c) => c.porePressureAtFailure != null);
-  const points = mohrCircles.map((c) => {
-    const u = effective ? (c.porePressureAtFailure ?? 0) : 0;
-    return {
-      s: (c.sigma1 + c.sigma3) / 2 - u,
-      t: (c.sigma1 - c.sigma3) / 2,
-    };
-  });
+  const points = mohrCircles.map((c) => ({
+    s: (c.sigma1 + c.sigma3) / 2,
+    t: (c.sigma1 - c.sigma3) / 2,
+  }));
 
   const n = points.length;
   const sumS = points.reduce((sum, p) => sum + p.s, 0);
@@ -122,46 +150,24 @@ function fitMohrEnvelope(
     cohesion: intercept / Math.cos(phiRad),
     phi: (phiRad * 180) / Math.PI,
     tanPhi: Math.tan(phiRad),
-    effective,
   };
 }
 
 /**
- * Build the deviator-stress vs axial-strain curves, one line per test.
- * Returns null when no test has stress-strain data.
+ * Build the shear-stress vs vertical-strain curves, one line per test that
+ * follows BRO's stress definitions. Returns null when no such test has records.
  */
 export function buildTriaxialStressStrainPlot(
-  tests: Array<ShearStressChangeDuringLoadingDetermination>,
+  tests: Array<BHRGT.ShearStressChangeDuringLoadingDetermination>,
   t: TranslateFunction,
 ): (SVGSVGElement | HTMLElement) | null {
-  const allData: Array<{
-    strain: number;
-    stress: number;
-    testIndex: number;
-    cellPressure: number;
-  }> = [];
-
-  for (const [testIndex, test] of tests.entries()) {
-    const loadStageData = test.loadStage?.shearStressChangeDuringLoading;
-    if (!loadStageData || loadStageData.length === 0) {
-      continue;
-    }
-
-    for (const point of loadStageData) {
-      if (
-        point.axialStrain != null &&
-        point.deviatorStress != null &&
-        point.cellPressure != null
-      ) {
-        allData.push({
-          strain: point.axialStrain,
-          stress: point.deviatorStress,
-          testIndex,
-          cellPressure: point.cellPressure,
-        });
-      }
-    }
-  }
+  const allData = drawableTests(tests).flatMap((test, testIndex) =>
+    (test?.loadStage.shearStressChangeDuringLoading ?? []).map((record) => ({
+      strain: record.verticalStrain,
+      stress: record.shearStress,
+      testIndex,
+    })),
+  );
 
   if (allData.length === 0) {
     return null;
@@ -174,11 +180,14 @@ export function buildTriaxialStressStrainPlot(
     height: 350,
     style: { backgroundColor: "white" },
     x: {
-      label: t("axialStrainAxisLabel"),
+      label: withUnit(
+        t("verticalStrainAxisLabel"),
+        RECORD_UNITS.verticalStrain,
+      ),
       grid: true,
     },
     y: {
-      label: t("deviatorStressAxisLabel"),
+      label: withUnit(t("shearStressAxisLabel"), RECORD_UNITS.shearStress),
       grid: true,
     },
     marks: [
@@ -225,44 +234,37 @@ function semicirclePoints(
 }
 
 /**
- * Build the Mohr-circle diagram (shear stress vs normal stress). Total-stress
- * circles are solid; when a test carries a pore pressure at failure, the
- * effective-stress circle (σ' = σ - u) is drawn dashed in the same color. With
- * two or more circles the fitted Mohr-Coulomb envelope is drawn and annotated.
+ * Build the Mohr-circle diagram (shear stress vs effective normal stress), one
+ * circle per test at peak shear stress. With `fitEnvelope` and two or more
+ * circles the fitted Mohr-Coulomb envelope is drawn and annotated; an
+ * unconsolidated undrained series has none, as its circles share one effective
+ * stress state and its result is the undrained shear strength.
  * The axis domains are sized so the circles render with equal visual scaling.
  * Returns null when there are no circles.
  */
 export function buildTriaxialMohrCirclesPlot(
   mohrCircles: Array<MohrCircleData>,
+  fitEnvelope: boolean,
   t: TranslateFunction,
 ): (SVGSVGElement | HTMLElement) | null {
   if (mohrCircles.length === 0) {
     return null;
   }
 
-  const effectiveCircles = mohrCircles.flatMap((c) =>
-    c.porePressureAtFailure == null
-      ? []
-      : [
-          {
-            ...c,
-            sigma3: c.sigma3 - c.porePressureAtFailure,
-            sigma1: c.sigma1 - c.porePressureAtFailure,
-          },
-        ],
-  );
-  const envelope = fitMohrEnvelope(mohrCircles);
+  const envelope = fitEnvelope ? fitMohrEnvelope(mohrCircles) : null;
 
   // Size domains for equal visual scaling (so circles appear circular).
-  // Effective circles can extend left of σ = 0 when u > σ₃.
+  // The σ-axis starts at 0, or further left to show the whole of a circle
+  // whose σ′₃ is slightly negative, within the noise `followsStressDefinitions`
+  // allows.
   const plotAspect =
     (MOHR_PLOT_HEIGHT - MOHR_PLOT_MARGINS.top - MOHR_PLOT_MARGINS.bottom) /
     (MOHR_PLOT_WIDTH - MOHR_PLOT_MARGINS.left - MOHR_PLOT_MARGINS.right);
   const dataMaxSigma = Math.max(...mohrCircles.map((c) => c.sigma1)) * 1.1;
-  const dataMinSigma = Math.min(
-    0,
-    ...effectiveCircles.map((c) => c.sigma3 * 1.1),
-  );
+  const lowestSigma = Math.min(0, ...mohrCircles.map((c) => c.sigma3));
+  // Pad only a negative end, so the leftmost circle is not drawn on the frame.
+  const dataMinSigma =
+    lowestSigma < 0 ? lowestSigma - (dataMaxSigma - lowestSigma) * 0.05 : 0;
   const dataMaxTau =
     Math.max(...mohrCircles.map((c) => (c.sigma1 - c.sigma3) / 2)) * 1.2;
 
@@ -289,12 +291,15 @@ export function buildTriaxialMohrCirclesPlot(
     marginBottom: MOHR_PLOT_MARGINS.bottom,
     style: { backgroundColor: "white" },
     x: {
-      label: t("mohrNormalStressAxisLabel"),
+      label: withUnit(
+        t("mohrNormalStressAxisLabel"),
+        RECORD_UNITS.verticalStress,
+      ),
       domain: [xDomainMin, xDomainMax],
       grid: true,
     },
     y: {
-      label: t("shearStressAxisLabel"),
+      label: withUnit(t("shearStressAxisLabel"), RECORD_UNITS.shearStress),
       domain: [0, yDomainMax],
       grid: true,
     },
@@ -325,9 +330,7 @@ export function buildTriaxialMohrCirclesPlot(
             ),
             Plot.text(
               [
-                envelope.effective
-                  ? `c′ = ${envelope.cohesion.toFixed(1)} kPa, φ′ = ${envelope.phi.toFixed(1)}°`
-                  : `c = ${envelope.cohesion.toFixed(1)} kPa, φ = ${envelope.phi.toFixed(1)}°`,
+                `c′ = ${formatQuantity(envelope.cohesion, STRESS_UNIT, 1)}, φ′ = ${envelope.phi.toFixed(1)}°`,
               ],
               {
                 frameAnchor: "top-left",
@@ -340,35 +343,13 @@ export function buildTriaxialMohrCirclesPlot(
             ),
           ]
         : []),
-      // Legend note when effective-stress circles are shown
-      ...(effectiveCircles.length > 0
-        ? [
-            Plot.text([t("mohrEffectiveLegend")], {
-              frameAnchor: "top-left",
-              dx: 10,
-              dy: envelope ? 26 : 10,
-              fill: "#6b7280",
-              fontSize: 10,
-            }),
-          ]
-        : []),
-      // Total-stress circles (solid)
+      // Effective-stress circles
       ...mohrCircles.map((circle) =>
         Plot.line(semicirclePoints(circle.sigma3, circle.sigma1), {
           x: "x",
           y: "y",
           stroke: circle.color,
           strokeWidth: 2,
-        }),
-      ),
-      // Effective-stress circles (dashed)
-      ...effectiveCircles.map((circle) =>
-        Plot.line(semicirclePoints(circle.sigma3, circle.sigma1), {
-          x: "x",
-          y: "y",
-          stroke: circle.color,
-          strokeWidth: 1.5,
-          strokeDasharray: "4,3",
         }),
       ),
       // Mark σ3 and σ1 points on x-axis
@@ -386,14 +367,14 @@ export function buildTriaxialMohrCirclesPlot(
           r: 5,
         }),
       ]),
-      // Label σ3 values
+      // Label σ′3 values
       ...mohrCircles.map((circle) =>
         Plot.text(
           [
             {
               x: circle.sigma3,
               y: -yDomainMax * 0.05,
-              text: `σ₃=${Number.parseFloat(circle.sigma3.toFixed(1))}`,
+              text: `σ′₃=${Number.parseFloat(circle.sigma3.toFixed(1))}`,
             },
           ],
           {
@@ -415,34 +396,25 @@ export function buildTriaxialMohrCirclesPlot(
 }
 
 /**
- * Build the effective-stress paths in s′-t space (s′ = (σ₁′+σ₃′)/2 = σ₃ + q/2 − u,
- * t = (σ₁−σ₃)/2 = q/2), one path per test from its load-stage points. Returns
- * null when no test carries the pore pressure needed for effective stresses.
+ * Build the effective-stress paths in s′-t space (t = τ = (σ′₁−σ′₃)/2,
+ * s′ = (σ′₁+σ′₃)/2 = σ′v − τ), one path per test from its load-stage records.
+ * BRO's vertical stress is effective, so no pore pressure is needed. Tests
+ * that break BRO's stress definitions are left out. Returns null when no test
+ * has records to draw.
  */
 export function buildStressPathPlot(
-  tests: Array<ShearStressChangeDuringLoadingDetermination>,
+  tests: Array<BHRGT.ShearStressChangeDuringLoadingDetermination>,
   t: TranslateFunction,
 ): (SVGSVGElement | HTMLElement) | null {
   const allData: Array<{ s: number; t: number; testIndex: number }> = [];
 
-  for (const [testIndex, test] of tests.entries()) {
-    const loadStageData = test.loadStage?.shearStressChangeDuringLoading;
-    if (!loadStageData) {
-      continue;
-    }
-
-    for (const point of loadStageData) {
-      if (
-        point.deviatorStress != null &&
-        point.cellPressure != null &&
-        point.porePressure != null
-      ) {
-        allData.push({
-          s: point.cellPressure + point.deviatorStress / 2 - point.porePressure,
-          t: point.deviatorStress / 2,
-          testIndex,
-        });
-      }
+  for (const [testIndex, test] of drawableTests(tests).entries()) {
+    for (const record of test?.loadStage.shearStressChangeDuringLoading ?? []) {
+      allData.push({
+        s: record.verticalStress - record.shearStress,
+        t: record.shearStress,
+        testIndex,
+      });
     }
   }
 
@@ -481,12 +453,17 @@ export function buildStressPathPlot(
     marginBottom: MOHR_PLOT_MARGINS.bottom,
     style: { backgroundColor: "white" },
     x: {
-      label: t("meanEffectiveStressAxisLabel"),
+      // s′ = σ′v − τ, in the unit of the records' vertical stress
+      label: withUnit(
+        t("meanEffectiveStressAxisLabel"),
+        RECORD_UNITS.verticalStress,
+      ),
       domain: [xDomainMin, xDomainMax],
       grid: true,
     },
     y: {
-      label: t("stressPathTAxisLabel"),
+      // t = τ, the records' shear stress
+      label: withUnit(t("stressPathTAxisLabel"), RECORD_UNITS.shearStress),
       domain: [0, yDomainMax],
       grid: true,
     },
@@ -520,11 +497,11 @@ export function buildStressPathPlot(
 }
 
 /**
- * Build the pore-pressure vs axial-strain curves for undrained tests, one line
- * per test. Returns null when no test carries pore pressure measurements.
+ * Build the pore-water-pressure-difference vs vertical-strain curves for
+ * undrained tests, one line per test. Returns null when no test records it.
  */
 export function buildPorePressureStrainPlot(
-  tests: Array<ShearStressChangeDuringLoadingDetermination>,
+  tests: Array<BHRGT.ShearStressChangeDuringLoadingDetermination>,
   t: TranslateFunction,
 ): (SVGSVGElement | HTMLElement) | null {
   const allData: Array<{
@@ -534,16 +511,11 @@ export function buildPorePressureStrainPlot(
   }> = [];
 
   for (const [testIndex, test] of tests.entries()) {
-    const loadStageData = test.loadStage?.shearStressChangeDuringLoading;
-    if (!loadStageData) {
-      continue;
-    }
-
-    for (const point of loadStageData) {
-      if (point.porePressure != null && point.axialStrain != null) {
+    for (const record of test.loadStage.shearStressChangeDuringLoading) {
+      if (record.poreWaterPressureDifference !== null) {
         allData.push({
-          strain: point.axialStrain,
-          porePressure: point.porePressure,
+          strain: record.verticalStrain,
+          porePressure: record.poreWaterPressureDifference,
           testIndex,
         });
       }
@@ -561,11 +533,17 @@ export function buildPorePressureStrainPlot(
     height: 350,
     style: { backgroundColor: "white" },
     x: {
-      label: t("axialStrainAxisLabel"),
+      label: withUnit(
+        t("verticalStrainAxisLabel"),
+        RECORD_UNITS.verticalStrain,
+      ),
       grid: true,
     },
     y: {
-      label: t("porePressureAxisLabel"),
+      label: withUnit(
+        t("excessPorePressureAxisLabel"),
+        RECORD_UNITS.poreWaterPressureDifference,
+      ),
       grid: true,
     },
     marks: [
@@ -574,6 +552,78 @@ export function buildPorePressureStrainPlot(
         Plot.line(group, {
           x: "strain",
           y: "porePressure",
+          stroke:
+            CHART_COLORS[(group[0]?.testIndex ?? 0) % CHART_COLORS.length],
+          strokeWidth: 2,
+        }),
+      ),
+      createWatermarkMark(t("chartWatermark"), {
+        frameAnchor: "top-right",
+        dx: -5,
+        dy: 5,
+      }),
+    ],
+  });
+}
+
+/**
+ * Build the volumetric-change vs vertical-strain curves of drained tests, one
+ * line per test. BRO's volumetric change is (V₀ − V) / V₀, so it is positive
+ * where the specimen contracts. Returns null when no record has one.
+ */
+export function buildVolumetricChangeStrainPlot(
+  tests: Array<BHRGT.ShearStressChangeDuringLoadingDetermination>,
+  t: TranslateFunction,
+): (SVGSVGElement | HTMLElement) | null {
+  const allData: Array<{
+    strain: number;
+    volumetricChange: number;
+    testIndex: number;
+  }> = [];
+
+  for (const [testIndex, test] of tests.entries()) {
+    for (const record of test.loadStage.shearStressChangeDuringLoading) {
+      if (record.volumetricChange !== null) {
+        allData.push({
+          strain: record.verticalStrain,
+          volumetricChange: record.volumetricChange,
+          testIndex,
+        });
+      }
+    }
+  }
+
+  if (allData.length === 0) {
+    return null;
+  }
+
+  const testGroups = groupByTest(tests, allData);
+
+  return Plot.plot({
+    width: 500,
+    height: 350,
+    style: { backgroundColor: "white" },
+    x: {
+      label: withUnit(
+        t("verticalStrainAxisLabel"),
+        RECORD_UNITS.verticalStrain,
+      ),
+      grid: true,
+    },
+    y: {
+      label: withUnit(
+        t("volumetricChangeAxisLabel"),
+        RECORD_UNITS.volumetricChange,
+      ),
+      grid: true,
+    },
+    marks: [
+      Plot.frame(),
+      Plot.ruleY([0], { stroke: "#9ca3af" }),
+      ...testGroups.map((group) =>
+        Plot.line(group, {
+          x: "strain",
+          y: "volumetricChange",
           stroke:
             CHART_COLORS[(group[0]?.testIndex ?? 0) % CHART_COLORS.length],
           strokeWidth: 2,

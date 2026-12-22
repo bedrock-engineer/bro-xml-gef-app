@@ -1,6 +1,7 @@
 import * as Plot from "@observablehq/plot";
 import { prettifyBroCode } from "@bedrock-engineer/bro-xml-parser/reference-codes";
 import type { GLDObservation } from "~/types/bro-data";
+import { getLevel, getObservationType, getQualityControl } from "~/util/gld";
 import { formatDate } from "~/util/format-date";
 import {
   CHART_COLORS,
@@ -111,8 +112,9 @@ function seriesLabel(
   index: number,
   t: TranslateFunction,
 ): string {
-  return observation.observationType
-    ? prettifyBroCode(observation.observationType)
+  const type = getObservationType(observation);
+  return type
+    ? prettifyBroCode(type.code)
     : `${t("observationType")} ${index + 1}`;
 }
 
@@ -143,8 +145,9 @@ export function buildGldChart({
 
   for (const [index, observation] of observations.entries()) {
     const series = seriesLabel(observation, index, t);
-    for (const point of observation.points) {
-      if (point.time === null || point.value === null) {
+    for (const point of observation.result.point) {
+      const level = getLevel(point);
+      if (point.time === null || level === null) {
         continue;
       }
       const date = new Date(point.time);
@@ -153,10 +156,10 @@ export function buildGldChart({
       }
       data.push({
         date,
-        value: point.value,
+        value: level,
         series,
         dateLabel: formatDate(point.time),
-        qualifier: point.qualifier,
+        qualifier: getQualityControl(point),
       });
     }
   }

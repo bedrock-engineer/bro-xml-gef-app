@@ -1,8 +1,8 @@
-import type { ParticleSizeDistributionDetermination } from "@bedrock-engineer/bro-xml-parser";
+import { BHRGT_UNITS, type BHRGT } from "@bedrock-engineer/bro-xml-parser";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { CodeValue } from "~/components/code-value";
-import { formatMeasure } from "~/util/format";
+import { formatQuantity } from "~/util/format";
 import type { TranslateFunction } from "~/util/plot-config";
 import { PlotDownloadButtons } from "~/components/plot-download-buttons";
 import { PlotFigure } from "~/components/plot-figure";
@@ -10,12 +10,16 @@ import { buildParticleSizeDistributionPlot } from "./particle-size-distribution-
 import {
   codedListRow,
   codedRow,
-  measureRow,
+  quantityRow,
   TestConditions,
 } from "./test-conditions";
 
+const UNITS =
+  BHRGT_UNITS.boreholeSampleAnalysis.investigatedInterval
+    .particleSizeDistributionDetermination;
+
 interface ParticleSizeDistributionPlotProps {
-  data: ParticleSizeDistributionDetermination;
+  data: BHRGT.ParticleSizeDistributionDetermination;
   baseFilename: string;
 }
 
@@ -39,17 +43,17 @@ export function ParticleSizeDistributionPlot({
       />
 
       <div className="mbs-3 text-sm text-gray-11">
-        {data.determinationMethod && (
-          <p>
-            {t("method")}: <CodeValue coded={data.determinationMethod} />
-          </p>
-        )}
-        {data.fractionSmaller63um !== null && (
-          <p>
-            {t("finesFraction")} (&lt;63μm):{" "}
-            {formatMeasure(data.fractionSmaller63um, 1)}
-          </p>
-        )}
+        <p>
+          {t("method")}: <CodeValue coded={data.determinationMethod} />
+        </p>
+        <p>
+          {t("finesFraction")} (&lt;63μm):{" "}
+          {formatQuantity(
+            data.basicParticleSizeDistribution.fractionSmaller63um,
+            UNITS.basicParticleSizeDistribution.fractionSmaller63um,
+            1,
+          )}
+        </p>
       </div>
 
       <TestConditions
@@ -66,7 +70,11 @@ export function ParticleSizeDistributionPlot({
             t("equivalentMassDeterminationMethod"),
             data.equivalentMassDeterminationMethod,
           ),
-          measureRow(t("equivalentMass"), data.equivalentMass),
+          quantityRow(
+            t("equivalentMass"),
+            data.equivalentMass,
+            UNITS.equivalentMass,
+          ),
           codedRow(t("usedOpticalModel"), data.usedOpticalModel),
           codedListRow(t("materialIrregularity"), data.materialIrregularity),
         ]}

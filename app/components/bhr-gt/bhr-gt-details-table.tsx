@@ -21,6 +21,10 @@ export const DETAILS_HEADER_HEIGHT = 30;
  *  upper/lower depth labels plus padding). */
 const ROW_MIN_HEIGHT = 28;
 
+/** Scaled rows shorter than one line of 11px text would slice their glyphs, so
+ *  below this height a row shows only its border (values move to a tooltip). */
+const TEXT_MIN_HEIGHT = 14;
+
 /**
  * Body layout:
  * - "scaled": rows positioned + sized on the chart's depth scale so they line
@@ -237,6 +241,7 @@ export function BhrgtDetailsTable({
           {rows.map(({ layer, byKey }) => {
             const top = toPixel(layer.upperBoundary);
             const rowHeight = toPixel(layer.lowerBoundary) - top;
+            const fitsText = rowHeight >= TEXT_MIN_HEIGHT;
 
             return (
               <div
@@ -247,13 +252,18 @@ export function BhrgtDetailsTable({
                   height: rowHeight,
                   gridTemplateColumns,
                 }}
+                title={
+                  fitsText
+                    ? undefined
+                    : `${formatDepth(layer.upperBoundary)}–${formatDepth(layer.lowerBoundary)} · ${layerSoilName(layer)}`
+                }
                 role="row"
               >
                 <span
                   className="px-1 font-mono text-[10px] text-gray-9"
                   role="cell"
                 >
-                  {formatDepth(layer.upperBoundary)}
+                  {fitsText && formatDepth(layer.upperBoundary)}
                 </span>
 
                 <span
@@ -261,7 +271,7 @@ export function BhrgtDetailsTable({
                   title={layerSoilName(layer)}
                   role="cell"
                 >
-                  {layerSoilName(layer)}
+                  {fitsText && layerSoilName(layer)}
                 </span>
 
                 {columns.map((key) => {
@@ -281,9 +291,11 @@ export function BhrgtDetailsTable({
                       className="truncate px-1 text-gray-11"
                       role="cell"
                     >
-                      <CodeTooltip description={attribute?.description}>
-                        {attribute?.value ?? ""}
-                      </CodeTooltip>
+                      {fitsText && (
+                        <CodeTooltip description={attribute?.description}>
+                          {attribute?.value ?? ""}
+                        </CodeTooltip>
+                      )}
                     </span>
                   );
                 })}

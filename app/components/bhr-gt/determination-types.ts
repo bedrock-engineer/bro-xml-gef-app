@@ -1,4 +1,4 @@
-import type { InvestigatedInterval } from "@bedrock-engineer/bro-xml-parser";
+import type { BHRGT } from "@bedrock-engineer/bro-xml-parser";
 
 /**
  * Lab test category definitions for visualization
@@ -12,7 +12,7 @@ export const LAB_TEST_CATEGORIES = {
       "volumetricMassDensityDetermination",
       "organicMatterContentDetermination",
       "carbonateContentDetermination",
-      "volumetricMassDensityOfSolidsDetermination",
+      "volumetricMassDensitySolidsDetermination",
     ],
   },
   particleSize: {
@@ -45,7 +45,10 @@ export const LAB_TEST_CATEGORIES = {
       "shearStressChangeDuringHorizontalDeformationDetermination",
     ],
   },
-} as const;
+} as const satisfies Record<
+  string,
+  { color: string; determinations: ReadonlyArray<DeterminationType> }
+>;
 
 export type LabTestCategory = keyof typeof LAB_TEST_CATEGORIES;
 
@@ -58,7 +61,7 @@ const DETERMINATION_TYPES = [
   "organicMatterContentDetermination",
   "carbonateContentDetermination",
   "volumetricMassDensityDetermination",
-  "volumetricMassDensityOfSolidsDetermination",
+  "volumetricMassDensitySolidsDetermination",
   "particleSizeDistributionDetermination",
   "consistencyLimitsDetermination",
   "settlementCharacteristicsDetermination",
@@ -70,49 +73,43 @@ const DETERMINATION_TYPES = [
 
 export type DeterminationType = (typeof DETERMINATION_TYPES)[number];
 
+/** Whether the interval holds a determination: `null` when not performed. */
+function hasDetermination(
+  interval: BHRGT.InvestigatedInterval,
+  type: DeterminationType,
+): boolean {
+  const value = interval[type];
+  return Array.isArray(value) ? value.length > 0 : value !== null;
+}
+
 /**
  * Get lab test categories present in an interval (for plotting)
  */
 export function getLabTestCategories(
-  interval: InvestigatedInterval,
+  interval: BHRGT.InvestigatedInterval,
 ): Array<LabTestCategory> {
-  const categories: Array<LabTestCategory> = [];
-
-  for (const [category, config] of Object.entries(LAB_TEST_CATEGORIES)) {
-    const hasAny = config.determinations.some((det) => {
-      const value = interval[det as keyof InvestigatedInterval];
-      // Handle both boolean-like values and arrays
-      if (Array.isArray(value)) {
-        return value.length > 0;
-      }
-      return value !== null && value !== undefined;
-    });
-
-    if (hasAny) {
-      categories.push(category as LabTestCategory);
-    }
-  }
-
-  return categories;
+  return (Object.keys(LAB_TEST_CATEGORIES) as Array<LabTestCategory>).filter(
+    (category) =>
+      LAB_TEST_CATEGORIES[category].determinations.some((type) =>
+        hasDetermination(interval, type),
+      ),
+  );
 }
 
 /**
  * Get individual determination types present in an interval (for display)
  */
 function getDeterminationTypes(
-  interval: InvestigatedInterval,
+  interval: BHRGT.InvestigatedInterval,
 ): Array<DeterminationType> {
-  return DETERMINATION_TYPES.filter((key) => {
-    const value = interval[key as keyof InvestigatedInterval];
-    return Array.isArray(value) ? value.length > 0 : value != null;
-  });
+  return DETERMINATION_TYPES.filter((type) => hasDetermination(interval, type));
 }
 
 /**
  * Get unique determination types across all intervals
  */
 export function getUniqueDeterminationTypes(
-  intervals: Array<InvestigatedInterval>,
+  intervals: Array<BHRGT.InvestigatedInterval>,
 ): Array<DeterminationType> {
   const allTypes = intervals.flatMap((interval) =>
     getDeterminationTypes(interval),

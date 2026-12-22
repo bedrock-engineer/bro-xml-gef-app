@@ -11,3 +11,13 @@
 export function formatDate(date: string): string {
   return date.split("T")[0] ?? date;
 }
+
+/**
+ * A BRO date, or null where BRO gives the reason it is unknown instead
+ * (`{ voidReason: "onbekend" }`).
+ */
+export function knownDate(
+  date: string | { voidReason: string } | null | undefined,
+): string | null {
+  return typeof date === "string" ? date : null;
+}

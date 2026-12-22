@@ -31,6 +31,7 @@ export function formatCode(coded: Coded | null | undefined): string | null {
 const UOM_DISPLAY: Record<string, string> = {
   deg: "°",
   Cel: "°C",
+  degC: "°C",
   mm2: "mm²",
   m2: "m²",
   um: "µm",
@@ -44,6 +45,17 @@ const UOM_DISPLAY: Record<string, string> = {
 export function formatUom(uom: string): string | null {
   const display = UOM_DISPLAY[uom] ?? uom;
   return display === "1" || display === "" ? null : display;
+}
+
+/**
+ * A label with the display form of a BRO unit code in parentheses
+ * ("Vertical stress σ′v (kPa)"); a dimensionless unit ("1") adds nothing.
+ * For axis labels and column headers, whose unit comes from the parser's unit
+ * trees so it cannot disagree with the data.
+ */
+export function withUnit(label: string, uom: string): string {
+  const display = formatUom(uom);
+  return display === null ? label : `${label} (${display})`;
 }
 
 /**
@@ -76,6 +88,29 @@ export function formatMeasure(
     return value;
   }
   return uom === "°" || uom === "%" ? `${value}${uom}` : `${value} ${uom}`;
+}
+
+/**
+ * Format a number in the unit BRO fixes for its field ("25.50 m"), which the
+ * parser gives as a plain number. The unit is named by the caller: it is in the
+ * field's documentation, not in its value.
+ */
+export function formatQuantity(
+  value: number | null | undefined,
+  uom: string,
+  fractionDigits?: number,
+): string | null {
+  return value === null || value === undefined
+    ? null
+    : formatMeasure({ value, uom }, fractionDigits);
+}
+
+/** Format a depth, height or length in metres ("7.44 m"). */
+export function formatMetres(
+  value: number | null | undefined,
+  fractionDigits?: number,
+): string | null {
+  return formatQuantity(value, "m", fractionDigits);
 }
 
 /**

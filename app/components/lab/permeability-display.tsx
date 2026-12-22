@@ -1,17 +1,24 @@
-import type { SaturatedPermeabilityDetermination } from "@bedrock-engineer/bro-xml-parser";
+import { BHRGT_UNITS, type BHRGT } from "@bedrock-engineer/bro-xml-parser";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { CodeValue } from "~/components/code-value";
+import { withUnit } from "~/util/format";
 import type { TranslateFunction } from "~/util/plot-config";
 import { PlotFigure } from "~/components/plot-figure";
 import {
   buildPermeabilityPlot,
   type PermeabilityPoint,
 } from "./permeability-plot";
-import { booleanRow, measureRow, TestConditions } from "./test-conditions";
+import { booleanRow, quantityRow, TestConditions } from "./test-conditions";
+
+const UNITS =
+  BHRGT_UNITS.boreholeSampleAnalysis.investigatedInterval
+    .saturatedPermeabilityDetermination;
+const DENSITY_UNITS = UNITS.saturatedPermeabilityAtSpecificDensity;
+const LOAD_UNITS = UNITS.saturatedPermeabilityAtSpecificLoad;
 
 interface PermeabilityDisplayProps {
-  data: SaturatedPermeabilityDetermination;
+  data: BHRGT.SaturatedPermeabilityDetermination;
   baseFilename: string;
 }
 export function PermeabilityDisplay({
@@ -25,13 +32,11 @@ export function PermeabilityDisplay({
       // k must be positive for the log axis; a malformed zero/negative value
       // would otherwise break the whole plot rather than drop the point.
       data.saturatedPermeabilityAtSpecificDensity.flatMap((item) =>
-        item.dryVolumetricMassDensity != null &&
-        item.saturatedPermeability != null &&
-        item.saturatedPermeability.value > 0
+        item.saturatedPermeability > 0
           ? [
               {
-                x: item.dryVolumetricMassDensity.value,
-                saturatedPermeability: item.saturatedPermeability.value,
+                x: item.dryVolumetricMassDensity,
+                saturatedPermeability: item.saturatedPermeability,
               },
             ]
           : [],
@@ -39,39 +44,39 @@ export function PermeabilityDisplay({
     [data.saturatedPermeabilityAtSpecificDensity],
   );
 
+  // BRO holds at most one determination at a specific load
+  const atLoad = data.saturatedPermeabilityAtSpecificLoad;
   const byLoad = useMemo<Array<PermeabilityPoint>>(
     () =>
-      data.saturatedPermeabilityAtSpecificLoad.flatMap((item) =>
-        item.load != null &&
-        item.saturatedPermeability != null &&
-        item.saturatedPermeability.value > 0
-          ? [
-              {
-                x: item.load.value,
-                saturatedPermeability: item.saturatedPermeability.value,
-              },
-            ]
-          : [],
-      ),
-    [data.saturatedPermeabilityAtSpecificLoad],
+      atLoad !== null && atLoad.saturatedPermeability > 0
+        ? [
+            {
+              x: atLoad.load,
+              saturatedPermeability: atLoad.saturatedPermeability,
+            },
+          ]
+        : [],
+    [atLoad],
   );
 
   return (
     <div className="border border-gray-5 rounded-sm p-4">
       <h4 className="font-medium mbe-3">{t("saturatedPermeability")}</h4>
 
-      {data.determinationMethod && (
-        <p className="text-sm text-gray-11 mbe-3">
-          {t("method")}: <CodeValue coded={data.determinationMethod} />
-        </p>
-      )}
+      <p className="text-sm text-gray-11 mbe-3">
+        {t("method")}: <CodeValue coded={data.determinationMethod} />
+      </p>
 
       {byDensity.length > 0 && (
         <PermeabilitySection
           title={t("permeabilityVsDensity")}
           points={byDensity}
-          xHeader="ρd (g/cm³)"
-          xAxisLabel={t("dryDensityAxisLabel")}
+          xHeader={withUnit("ρd", DENSITY_UNITS.dryVolumetricMassDensity)}
+          permeabilityUnit={DENSITY_UNITS.saturatedPermeability}
+          xAxisLabel={withUnit(
+            t("dryDensityAxisLabel"),
+            DENSITY_UNITS.dryVolumetricMassDensity,
+          )}
           filename={`${baseFilename}-density`}
         />
       )}
@@ -80,15 +85,16 @@ export function PermeabilityDisplay({
         <PermeabilitySection
           title={t("permeabilityVsLoad")}
           points={byLoad}
-          xHeader="σv (kPa)"
-          xAxisLabel={t("loadAxisLabel")}
+          xHeader={withUnit("σv", LOAD_UNITS.load)}
+          permeabilityUnit={LOAD_UNITS.saturatedPermeability}
+          xAxisLabel={withUnit(t("loadAxisLabel"), LOAD_UNITS.load)}
           filename={`${baseFilename}-load`}
         />
       )}
 
       <TestConditions
         rows={[
-          measureRow(t("temperature"), data.temperature),
+          quantityRow(t("temperature"), data.temperature, UNITS.temperature),
           booleanRow(t("verticallyDetermined"), data.verticallyDetermined, t),
           booleanRow(t("porousDiscWet"), data.porousDiscWet, t),
           booleanRow(t("swellObserved"), data.swellObserved, t),
@@ -97,10 +103,15 @@ export function PermeabilityDisplay({
           booleanRow(t("currentDownwards"), data.currentDownwards, t),
           booleanRow(t("waterDegassed"), data.waterDegassed, t),
           booleanRow(t("ringWaterRepellent"), data.ringWaterRepellent, t),
-          measureRow(t("maximumGradient"), data.maximumGradient),
-          measureRow(
+          quantityRow(
+            t("maximumGradient"),
+            data.maximumGradient,
+            UNITS.maximumGradient,
+          ),
+          quantityRow(
             t("waterContentAfterwards"),
             data.waterContentAfterwards,
+            UNITS.waterContentAfterwards,
             1,
           ),
         ]}
@@ -114,6 +125,8 @@ interface PermeabilitySectionProps {
   points: Array<PermeabilityPoint>;
   /** Column header for the condition the permeability was determined at */
   xHeader: string;
+  /** BRO's unit code for the permeability */
+  permeabilityUnit: string;
   xAxisLabel: string;
   filename: string;
 }
@@ -123,6 +136,7 @@ function PermeabilitySection({
   title,
   points,
   xHeader,
+  permeabilityUnit,
   xAxisLabel,
   filename,
 }: PermeabilitySectionProps) {
@@ -133,9 +147,14 @@ function PermeabilitySection({
       <h5 className="text-sm font-medium mbe-2 text-center">{title}</h5>
       <PlotFigure
         render={() =>
-          buildPermeabilityPlot(points, xAxisLabel, t as TranslateFunction)
+          buildPermeabilityPlot(
+            points,
+            xAxisLabel,
+            permeabilityUnit,
+            t as TranslateFunction,
+          )
         }
-        deps={[points, xAxisLabel, t]}
+        deps={[points, xAxisLabel, permeabilityUnit, t]}
         filename={filename}
       />
 
@@ -146,7 +165,7 @@ function PermeabilitySection({
               {xHeader}
             </th>
             <th scope="col" className="py-2 text-end text-gray-11">
-              k (m/s)
+              {withUnit("k", permeabilityUnit)}
             </th>
           </tr>
         </thead>

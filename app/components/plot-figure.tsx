@@ -62,7 +62,10 @@ export function PlotFigure({
 
   return (
     <>
-      <div className="flex justify-center">
+      {/* Safe centring: a figure wider than its container (e.g. many depth
+          profile columns) starts at the left edge, so a scrolling parent can
+          reach all of it instead of clipping its left side. */}
+      <div className="flex justify-center-safe">
         <div ref={ref}></div>
       </div>
       {filename != null && (

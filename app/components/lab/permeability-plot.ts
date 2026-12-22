@@ -1,4 +1,5 @@
 import * as Plot from "@observablehq/plot";
+import { withUnit } from "~/util/format";
 import {
   createWatermarkMark,
   type TranslateFunction,
@@ -6,7 +7,7 @@ import {
 
 /** One permeability result against the condition it was determined at. */
 export interface PermeabilityPoint {
-  /** Dry density (g/cm³) or load (kPa), depending on the dataset */
+  /** Dry density or load, depending on the dataset */
   x: number;
   saturatedPermeability: number;
 }
@@ -14,11 +15,13 @@ export interface PermeabilityPoint {
 /**
  * Build a saturated-permeability plot (k on a log y-axis against the
  * determination condition: dry density or load). Returns null when there are
- * no points to render.
+ * no points to render. `permeabilityUnit` is BRO's unit code for the dataset's
+ * permeability.
  */
 export function buildPermeabilityPlot(
   data: Array<PermeabilityPoint>,
   xLabel: string,
+  permeabilityUnit: string,
   t: TranslateFunction,
 ): (SVGSVGElement | HTMLElement) | null {
   if (data.length === 0) {
@@ -35,7 +38,7 @@ export function buildPermeabilityPlot(
     },
     y: {
       type: "log",
-      label: t("permeabilityAxisLabel"),
+      label: withUnit(t("permeabilityAxisLabel"), permeabilityUnit),
       grid: true,
     },
     marks: [

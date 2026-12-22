@@ -4,7 +4,7 @@
   "homepage": "https://github.com/bedrock-engineer",
   "version": "2.1.0",
   "author": {
-    "name": "Jules Blom",
+    "name": "Jules Blom @ Bedrock Technologies",
     "url": "https://bedrock.engineer",
     "email": "jules.blom@bedrock.engineer"
   },
@@ -30,13 +30,13 @@
     "cf-typegen": "cf workers types"
   },
   "dependencies": {
-    "@bedrock-engineer/bro-xml-parser": "^0.11.0",
+    "@bedrock-engineer/bro-xml-parser": "^0.12.0",
     "@bedrock-engineer/gef-parser": "^0.5.2",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/ibm-plex-sans-condensed": "^5.3.1",
     "@observablehq/plot": "^0.6.17",
-    "@react-router/node": "^8.5.3",
+    "@react-router/node": "^8.5.5",
     "@sentry/cloudflare": "^11.24.0",
     "@sentry/react-router": "^11.24.0",
     "@xmldom/xmldom": "^0.9.12",

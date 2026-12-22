@@ -1,4 +1,4 @@
-import type { Location, Measure } from "@bedrock-engineer/bro-xml-parser";
+import type { Location } from "@bedrock-engineer/bro-xml-parser";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -7,8 +7,8 @@ import {
   useToWgs84,
 } from "~/util/coordinates";
 import { bronhouderNames } from "~/util/bronhouders-data";
-import { formatMeasure } from "~/util/format";
-import { formatDate } from "~/util/format-date";
+import { formatMetres } from "~/util/format";
+import { formatDate, knownDate } from "~/util/format-date";
 import { CopyButton } from "./copy-button";
 
 interface CompactHeaderWrapperProps {
@@ -193,11 +193,13 @@ export function OperatorRow({ kvkNumber }: KvkNumberProps) {
 }
 
 interface ReportDateRowProps {
-  date: string | null | undefined;
+  /** A BRO date, which can give the reason it is unknown instead */
+  date: string | { voidReason: string } | null | undefined;
 }
 
-export function ReportDateRow({ date }: ReportDateRowProps) {
+export function ReportDateRow({ date: value }: ReportDateRowProps) {
   const { t } = useTranslation();
+  const date = knownDate(value);
 
   if (!date) {
     return null;
@@ -269,7 +271,8 @@ export function LocationDisplay({ location }: LocationDisplayProps) {
 }
 
 interface SurfaceLevelRowProps {
-  offset: Measure | null;
+  /** In metres */
+  offset: number | null;
   datum: string | null | undefined;
   /** The file's own reference level, for heights without a standard datum */
   localReference?: string | undefined;
@@ -290,7 +293,7 @@ export function SurfaceLevelRow({
     <>
       <dt className="text-gray-11">{t("surfaceLevel")}</dt>
       <dd>
-        {formatMeasure(offset, 2)} {datum?.toLocaleUpperCase() ?? ""}
+        {formatMetres(offset, 2)} {datum?.toLocaleUpperCase() ?? ""}
         {localReference && (
           <span className="text-gray-11"> ({localReference})</span>
         )}
@@ -300,7 +303,8 @@ export function SurfaceLevelRow({
 }
 
 interface WaterLevelRowProps {
-  level: Measure | null;
+  /** In metres */
+  level: number | null;
 }
 
 export function WaterLevelRow({ level }: WaterLevelRowProps) {
@@ -314,9 +318,9 @@ export function WaterLevelRow({ level }: WaterLevelRowProps) {
     <>
       <dt className="text-gray-11">{t("waterLevel")}</dt>
       <dd className="flex items-center gap-1">
-        {formatMeasure(level, 2)}
+        {formatMetres(level, 2)}
         <CopyButton
-          value={level.value.toFixed(2)}
+          value={level.toFixed(2)}
           label={t("copyWaterLevel")}
           field="water_level"
         />
@@ -327,7 +331,8 @@ export function WaterLevelRow({ level }: WaterLevelRowProps) {
 
 interface DepthRowProps {
   label: string;
-  depth: Measure | null;
+  /** In metres */
+  depth: number | null;
 }
 
 export function DepthRow({ label, depth }: DepthRowProps) {
@@ -338,7 +343,7 @@ export function DepthRow({ label, depth }: DepthRowProps) {
   return (
     <>
       <dt className="text-gray-11">{label}</dt>
-      <dd>{formatMeasure(depth, 2)}</dd>
+      <dd>{formatMetres(depth, 2)}</dd>
     </>
   );
 }

@@ -5,6 +5,8 @@ interface SegmentedControlProps<V extends string> {
   onChange: (value: V) => void;
   options: ReadonlyArray<{ value: V; label: string }>;
   "aria-label": string;
+  /** Short visible caption before the buttons, naming what the control sets. */
+  label?: string;
 }
 
 /**
@@ -16,8 +18,9 @@ export function SegmentedControl<V extends string>({
   onChange,
   options,
   "aria-label": ariaLabel,
+  label,
 }: SegmentedControlProps<V>) {
-  return (
+  const group = (
     <ToggleButtonGroup
       aria-label={ariaLabel}
       selectionMode="single"
@@ -41,5 +44,18 @@ export function SegmentedControl<V extends string>({
         </ToggleButton>
       ))}
     </ToggleButtonGroup>
+  );
+
+  if (label === undefined) {
+    return group;
+  }
+
+  return (
+    <div className="inline-flex items-center gap-1.5">
+      <span aria-hidden className="text-xs text-gray-10">
+        {label}
+      </span>
+      {group}
+    </div>
   );
 }

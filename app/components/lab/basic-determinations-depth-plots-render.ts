@@ -1,4 +1,4 @@
-import type { InvestigatedInterval } from "@bedrock-engineer/bro-xml-parser";
+import { BHRGT_UNITS, type BHRGT } from "@bedrock-engineer/bro-xml-parser";
 import * as Plot from "@observablehq/plot";
 import {
   createWatermarkMark,
@@ -6,21 +6,45 @@ import {
   type TranslateFunction,
 } from "~/util/plot-config";
 import { nestPlots, type NestedPlotPanel } from "~/util/nest-plots";
+import { formatQuantity, formatUom, withUnit } from "~/util/format";
+
+const DEPTH_UNIT =
+  BHRGT_UNITS.boreholeSampleAnalysis.investigatedInterval.beginDepth;
 
 export interface DeterminationConfig {
   key: string;
-  getValue: (d: InvestigatedInterval) => number | null | undefined;
+  getValue: (d: BHRGT.InvestigatedInterval) => number | null | undefined;
   domain: [number, number];
   label: string;
+  /** BRO's unit code for the value ("%", "g/cm3"). */
   unit: string;
   ticks: number;
+  /** A log value axis, for values spanning decades (permeability) */
+  log?: boolean;
+  /** The value as text, in tooltips and the summary table; two decimals by default */
+  format?: (value: number) => string;
 }
 
-/** A determination value placed on the depth axis: both depths present. */
+/** A determination's value as text, without its unit. */
+export function formatDeterminationValue(
+  det: DeterminationConfig,
+  value: number,
+): string {
+  return det.format ? det.format(value) : value.toFixed(2);
+}
+
+/** A determination value placed on the depth axis. */
 interface PlottablePoint {
   value: number;
   beginDepth: number;
   endDepth: number;
+}
+
+/** A determination's value with its unit, as `formatQuantity` writes it. */
+function withUnitValue(det: DeterminationConfig, value: number): string {
+  return det.format
+    ? `${det.format(value)} ${formatUom(det.unit) ?? ""}`.trim()
+    : (formatQuantity(value, det.unit, 2) ?? "");
 }
 
 const FIRST_COL_WIDTH = 200;
@@ -31,7 +55,7 @@ const MARGIN_RIGHT = 5;
 const PLOT_HEIGHT = 400;
 
 interface BuildDepthProfilesOptions {
-  intervals: Array<InvestigatedInterval>;
+  intervals: Array<BHRGT.InvestigatedInterval>;
   determinations: Array<DeterminationConfig>;
   maxDepth: number;
   t: TranslateFunction;
@@ -58,17 +82,16 @@ export function buildDepthProfilesPlot({
 
     const dataPoints = intervals.flatMap((interval): Array<PlottablePoint> => {
       const value = det.getValue(interval);
-      return value != null &&
-        interval.beginDepth != null &&
-        interval.endDepth != null
-        ? [
+      // A log axis cannot show a value that is not positive
+      return value == null || (det.log && value <= 0)
+        ? []
+        : [
             {
               value,
-              beginDepth: interval.beginDepth.value,
-              endDepth: interval.endDepth.value,
+              beginDepth: interval.beginDepth,
+              endDepth: interval.endDepth,
             },
-          ]
-        : [];
+          ];
     });
 
     if (dataPoints.length === 0) {
@@ -95,8 +118,9 @@ export function buildDepthProfilesPlot({
       marginTop: 30,
       marginBottom: 50,
       x: {
+        ...(det.log ? { type: "log" as const, tickFormat: ".0e" } : {}),
         domain: xDomain,
-        label: `${det.label} (${det.unit})`,
+        label: withUnit(det.label, det.unit),
         grid: true,
         ticks: det.ticks,
       },
@@ -114,7 +138,7 @@ export function buildDepthProfilesPlot({
           stroke: "#2563eb",
           strokeWidth: 2,
           title: (d: PlottablePoint) =>
-            `${d.beginDepth.toFixed(2)} – ${d.endDepth.toFixed(2)} m\n${det.label}: ${d.value.toFixed(2)} ${det.unit}`,
+            `${d.beginDepth.toFixed(2)} – ${formatQuantity(d.endDepth, DEPTH_UNIT, 2)}\n${det.label}: ${withUnitValue(det, d.value)}`,
           tip: true,
         }),
         createWatermarkMark(t("chartWatermark"), { dy: 30 }),

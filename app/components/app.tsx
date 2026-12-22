@@ -75,7 +75,7 @@ function translateError(error: string, t: TFunction): string {
     }
   }
   // Handle BROParseError codes
-  if (error === "UNKNOWN_DATA_TYPE" || error === "unknownBROFileType") {
+  if (error === "UNKNOWN_BRO_TYPE" || error === "unknownBROFileType") {
     return t("unknownBROFileType");
   }
   if (error === "wasmUnsupported") {

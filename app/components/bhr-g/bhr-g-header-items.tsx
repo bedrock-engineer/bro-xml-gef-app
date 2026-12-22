@@ -1,3 +1,4 @@
+import { BHRG_UNITS } from "@bedrock-engineer/bro-xml-parser";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { HeaderItem, HeaderSection } from "~/types/header-types";
@@ -16,10 +17,10 @@ import {
   formatCode,
   formatCodes,
   formatIndication,
-  formatMeasure,
+  formatQuantity,
   uniqueCodes,
 } from "~/util/format";
-import { formatDate } from "~/util/format-date";
+import { formatDate, knownDate } from "~/util/format-date";
 import { getLocationItems } from "~/util/location-info";
 import { getRegistrationItems } from "~/util/registration-info";
 import { formatKvkParty } from "~/util/bronhouders";
@@ -93,6 +94,8 @@ export function CompactBHRGHeader({ filename, data }: CompactBHRGHeaderProps) {
   );
 }
 
+const BORING_UNITS = BHRG_UNITS.boring;
+
 function getBHRGSurveyInfo(data: BHRGData, t: TFunction): Array<HeaderItem> {
   const items: Array<HeaderItem> = [];
   const boring = data.boring;
@@ -102,33 +105,35 @@ function getBHRGSurveyInfo(data: BHRGData, t: TFunction): Array<HeaderItem> {
   if (descriptionProcedure) {
     items.push(codeItem(t("descriptionProcedure"), descriptionProcedure));
   }
-  if (boring?.finalDepthBoring != null) {
-    items.push({
-      label: t("finalBoreDepth"),
-      value: formatMeasure(boring.finalDepthBoring, 2),
-    });
-  }
-  if (boring?.finalDepthSampling != null) {
+  items.push({
+    label: t("finalBoreDepth"),
+    value: formatQuantity(
+      boring.finalDepthBoring,
+      BORING_UNITS.finalDepthBoring,
+      2,
+    ),
+  });
+  if (boring.finalDepthSampling !== null) {
     items.push({
       label: t("finalSampleDepth"),
-      value: formatMeasure(boring.finalDepthSampling, 2),
+      value: formatQuantity(
+        boring.finalDepthSampling,
+        BORING_UNITS.finalDepthSampling,
+        2,
+      ),
     });
   }
-  if (boring?.rockReached != null) {
-    items.push({
+  items.push(
+    {
       label: t("rockReached"),
       value: formatIndication(boring.rockReached, t),
-    });
-  }
-  if (boring?.boreholeCompleted) {
-    items.push({
+    },
+    {
       label: t("boreholeCompleted"),
       value: formatIndication(boring.boreholeCompleted, t),
-    });
-  }
-  if (boring?.stopCriterion) {
-    items.push(codeItem(t("stopCriterion"), boring.stopCriterion));
-  }
+    },
+    codeItem(t("stopCriterion"), boring.stopCriterion),
+  );
   if (data.nitgCode) {
     items.push({ label: t("nitgCode"), value: data.nitgCode });
   }
@@ -139,11 +144,6 @@ function getBHRGSurveyInfo(data: BHRGData, t: TFunction): Array<HeaderItem> {
 function getBHRGBoringInfo(data: BHRGData, t: TFunction): Array<HeaderItem> {
   const items: Array<HeaderItem> = [];
   const boring = data.boring;
-
-  if (!boring) {
-    return items;
-  }
-
   const boringProcedure = formatCodes(boring.boringProcedure);
   const boringTechnique = formatCodes(
     uniqueCodes(
@@ -151,17 +151,13 @@ function getBHRGBoringInfo(data: BHRGData, t: TFunction): Array<HeaderItem> {
     ),
   );
 
-  if (boring.boringStartDate) {
-    items.push({
-      label: t("boringStartDate"),
-      value: formatDate(boring.boringStartDate),
-    });
+  const startDate = knownDate(boring.boringStartDate);
+  const endDate = knownDate(boring.boringEndDate);
+  if (startDate) {
+    items.push({ label: t("boringStartDate"), value: formatDate(startDate) });
   }
-  if (boring.boringEndDate) {
-    items.push({
-      label: t("boringEndDate"),
-      value: formatDate(boring.boringEndDate),
-    });
+  if (endDate) {
+    items.push({ label: t("boringEndDate"), value: formatDate(endDate) });
   }
   if (boringProcedure) {
     items.push({ label: t("boringProcedure"), value: boringProcedure });
@@ -169,12 +165,10 @@ function getBHRGBoringInfo(data: BHRGData, t: TFunction): Array<HeaderItem> {
   if (boringTechnique) {
     items.push({ label: t("boringTechnique"), value: boringTechnique });
   }
-  if (boring.trajectoryExcavated !== null) {
-    items.push({
-      label: t("trajectoryExcavated"),
-      value: formatIndication(boring.trajectoryExcavated, t),
-    });
-  }
+  items.push({
+    label: t("trajectoryExcavated"),
+    value: formatIndication(boring.trajectoryExcavated, t),
+  });
   if (boring.subsurfaceContaminated !== null) {
     items.push({
       label: t("subsurfaceContaminated"),
@@ -196,12 +190,10 @@ function getBHRGSamplingInfo(data: BHRGData, t: TFunction): Array<HeaderItem> {
   const boring = data.boring;
   // Sampling details are recorded per sampled interval; show the first
   // interval's, as the header summarises the borehole as a whole.
-  const interval = boring?.sampledInterval[0];
+  const interval = boring.sampledInterval[0];
   const continuouslySampled = getDescriptiveLog(data)?.continuouslySampled;
 
-  if (boring?.samplingProcedure) {
-    items.push(codeItem(t("samplingProcedure"), boring.samplingProcedure));
-  }
+  items.push(codeItem(t("samplingProcedure"), boring.samplingProcedure));
   if (interval?.samplingMethod) {
     items.push(codeItem(t("samplingMethod"), interval.samplingMethod));
   }
@@ -237,10 +229,11 @@ function getBHRGDescriptionInfo(
   if (log?.descriptionLocation) {
     items.push(codeItem(t("descriptionLocation"), log.descriptionLocation));
   }
-  if (description?.descriptionReportDate) {
+  const descriptionReportDate = knownDate(description?.descriptionReportDate);
+  if (descriptionReportDate) {
     items.push({
       label: t("descriptionReportDate"),
-      value: formatDate(description.descriptionReportDate),
+      value: formatDate(descriptionReportDate),
     });
   }
   if (log?.describedMaterial) {
@@ -262,20 +255,12 @@ function getBHRGDescriptionInfo(
 }
 
 function getBHRGSurveyContext(data: BHRGData, t: TFunction): Array<HeaderItem> {
-  const items: Array<HeaderItem> = [];
-
-  if (data.deliveryContext) {
-    items.push(codeItem(t("deliveryContext"), data.deliveryContext));
-  }
-  if (data.surveyPurpose) {
-    items.push(codeItem(t("surveyPurpose"), data.surveyPurpose));
-  }
-  if (data.discipline) {
-    items.push(codeItem(t("discipline"), data.discipline));
-  }
-  if (data.surveyProcedure) {
-    items.push(codeItem(t("surveyProcedure"), data.surveyProcedure));
-  }
+  const items: Array<HeaderItem> = [
+    codeItem(t("deliveryContext"), data.deliveryContext),
+    codeItem(t("surveyPurpose"), data.surveyPurpose),
+    codeItem(t("discipline"), data.discipline),
+    codeItem(t("surveyProcedure"), data.surveyProcedure),
+  ];
   if (data.siteCharacteristicDetermined !== null) {
     items.push({
       label: t("siteCharacteristicDetermined"),
@@ -315,7 +300,11 @@ function getBHRGSiteCharacteristics(
   if (mud?.thickness != null) {
     items.push({
       label: t("fluidMudLayerThickness"),
-      value: formatMeasure(mud.thickness, 2),
+      value: formatQuantity(
+        mud.thickness,
+        BHRG_UNITS.fluidMudLayer.thickness,
+        2,
+      ),
     });
   }
   if (mud?.colour) {
@@ -349,15 +338,13 @@ function getBHRGAnalysisInfo(data: BHRGData, t: TFunction): Array<HeaderItem> {
     return items;
   }
 
-  if (analysis.analysisReportDate) {
-    items.push({
+  items.push(
+    {
       label: t("analysisReportDate"),
       value: formatDate(analysis.analysisReportDate),
-    });
-  }
-  if (analysis.analysisProcedure) {
-    items.push(codeItem(t("analysisProcedure"), analysis.analysisProcedure));
-  }
+    },
+    codeItem(t("analysisProcedure"), analysis.analysisProcedure),
+  );
   if (analysis.analysisOperator?.chamberOfCommerceNumber) {
     items.push({
       label: t("analysisOperator"),
@@ -378,13 +365,13 @@ function getBHRGIntervalData(data: BHRGData, t: TFunction): Array<HeaderItem> {
   const items: Array<HeaderItem> = [];
   const boring = data.boring;
 
-  if (boring && boring.boredInterval.length > 0) {
+  if (boring.boredInterval.length > 0) {
     items.push({
       label: t("boredIntervals"),
       value: boring.boredInterval.length,
     });
   }
-  if (boring && boring.sampledInterval.length > 0) {
+  if (boring.sampledInterval.length > 0) {
     items.push({
       label: t("sampledIntervals"),
       value: boring.sampledInterval.length,
@@ -401,11 +388,12 @@ function getBHRGRegistrationInfo(
   const items: Array<HeaderItem> = getRegistrationItems(data, t);
 
   // BHR-G reports its history as dated events (e.g. "volledig gerapporteerd")
-  for (const event of data.reportHistory?.event ?? []) {
-    if (event.name && event.date) {
+  for (const event of data.reportHistory.event) {
+    const date = knownDate(event.date);
+    if (date) {
       items.push({
         label: formatCode(event.name) ?? event.name.code,
-        value: formatDate(event.date),
+        value: formatDate(date),
         description: describeCode(event.name),
       });
     }

@@ -46,7 +46,7 @@ export function bhrgtLithology(layer: BoreLayer): LithologyLayer {
     soilName:
       layer.soil?.geotechnicalSoilName?.code ??
       layer.soil?.soilNameNEN5104?.code ??
-      layer.rock?.rockType?.code ??
+      layer.rock?.rockType.code ??
       NOT_DETERMINED,
     sandMedianClass: layer.soil?.sandMedianClass?.code,
   };
@@ -62,7 +62,7 @@ export function bhrgLithology(layer: BHRGBoreLayer): LithologyLayer {
       layer.soil?.geotechnicalSoilName?.code ??
       layer.soil?.geologicalSoilName?.code ??
       NOT_DETERMINED,
-    sandMedianClass: layer.soil?.sandFraction?.sandMedianClass?.code,
+    sandMedianClass: layer.soil?.sandFraction?.sandMedianClass.code,
   };
 }
 
