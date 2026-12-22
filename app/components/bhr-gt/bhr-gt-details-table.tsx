@@ -21,9 +21,9 @@ export const DETAILS_HEADER_HEIGHT = 30;
  *  upper/lower depth labels plus padding). */
 const ROW_MIN_HEIGHT = 28;
 
-/** Scaled rows shorter than one line of 11px text would slice their glyphs, so
- *  below this height a row shows only its border (values move to a tooltip). */
-const TEXT_MIN_HEIGHT = 14;
+/** Scaled rows shorter than the 11px glyphs would slice them, so below this
+ *  height a row shows only its border (values move to a tooltip). */
+const TEXT_MIN_HEIGHT = 12;
 
 /**
  * Body layout:
@@ -238,15 +238,20 @@ export function BhrgtDetailsTable({
             ))}
           </div>
 
-          {rows.map(({ layer, byKey }) => {
+          {rows.map(({ layer, byKey }, index) => {
             const top = toPixel(layer.upperBoundary);
             const rowHeight = toPixel(layer.lowerBoundary) - top;
             const fitsText = rowHeight >= TEXT_MIN_HEIGHT;
+            // Logs (lab ones especially) can skip undescribed intervals. Close
+            // the row off above such a gap so it doesn't read as part of it.
+            const next = rows[index + 1]?.layer;
+            const gapBelow =
+              next === undefined || next.upperBoundary > layer.lowerBoundary;
 
             return (
               <div
                 key={`${layer.upperBoundary}-${layer.lowerBoundary}`}
-                className="absolute inset-x-0 grid items-center overflow-clip border-bs border-gray-5 text-[11px] leading-tight"
+                className={`absolute inset-x-0 grid items-center overflow-clip border-bs border-gray-5 text-[11px] leading-tight ${gapBelow ? "border-be" : ""}`}
                 style={{
                   insetBlockStart: top,
                   height: rowHeight,
