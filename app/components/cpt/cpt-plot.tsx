@@ -26,7 +26,7 @@ import { nestPlots, type NestedPlotPanel } from "~/util/nest-plots";
 import { useStickyState } from "~/util/use-sticky-state";
 import { Card, CardTitle } from "~/components/card";
 import { PlotFigure } from "~/components/plot-figure";
-import { RadioButtonGroup } from "~/components/radio-button-group";
+import { SegmentedControl } from "~/components/segmented-control";
 import { CLASSIC_KEYS, ClassicCptPlot } from "./classic-cpt-plot";
 
 const Y_AXIS_STORAGE_KEY = "cpt_y_axis";
@@ -147,8 +147,8 @@ export function CptPlots({
       <CardTitle>{t("graphs")}</CardTitle>
 
       <div className="mbe-4 grid gap-2">
-        <div className="flex flex-wrap gap-x-6 gap-y-1">
-          <RadioButtonGroup
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          <SegmentedControl
             value={showClassic ? "classic" : "columns"}
             onChange={(v) => {
               analytics.capture("chart_option_changed", {
@@ -163,10 +163,9 @@ export function CptPlots({
               { value: "columns", label: t("columnCharts") },
               { value: "classic", label: t("classicCptChart") },
             ]}
-            className="text-sm text-gray-12"
           />
 
-          <RadioButtonGroup
+          <SegmentedControl
             value={rangeMode}
             onChange={(v) => {
               analytics.capture("chart_option_changed", {
@@ -182,7 +181,6 @@ export function CptPlots({
               { value: "fixed", label: t("fixedDomains") },
               { value: "custom", label: t("customDomains") },
             ]}
-            className="text-sm text-gray-12"
           />
         </div>
 

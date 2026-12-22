@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { BHRGData, BHRGTData } from "~/types/bro-data";
 import { getDepthRange } from "~/types/bro-data";
 import { formatCode } from "~/util/format";
-import { RadioButtonGroup } from "./radio-button-group";
+import { SegmentedControl } from "./segmented-control";
 
 /** The one log field the selector labels by (field vs lab description). */
 interface LabelableLog {
@@ -21,13 +21,29 @@ interface LogSelection {
   depthRange: [number, number];
 }
 
+/** BRO code for a log described in the field (vs. "laboratorium"). */
+const FIELD_LOCATION = "veld";
+
+function isFieldLog(log: LabelableLog): boolean {
+  return log.descriptionLocation?.code === FIELD_LOCATION;
+}
+
+/** The field log when there is one, else the first log. */
+function defaultLogIndex(logs: ReadonlyArray<LabelableLog>): number {
+  return Math.max(
+    logs.findIndex((log) => isFieldLog(log)),
+    0,
+  );
+}
+
 /**
  * Shared log-selection state for the BHR-GT and BHR-G bore plots. A borehole
  * can carry several descriptive logs (e.g. field and lab); this tracks which is
  * selected and the depth range spanning them all.
  */
 export function useLogSelection(data: BHRGTData | BHRGData): LogSelection {
-  const [logIndex, setLogIndex] = useState(0);
+  // null = no explicit choice yet, so the default (field) log applies.
+  const [logIndex, setLogIndex] = useState<number | null>(null);
 
   // The selection is state that survives file switches (same component
   // position). Reset it during render when the borehole changes — the
@@ -35,12 +51,15 @@ export function useLogSelection(data: BHRGTData | BHRGData): LogSelection {
   const [selectedForData, setSelectedForData] = useState(data);
   if (selectedForData !== data) {
     setSelectedForData(data);
-    setLogIndex(0);
+    setLogIndex(null);
   }
 
   const logs: ReadonlyArray<LabelableLog> =
     data.boreholeSampleDescription?.descriptiveBoreholeLog ?? [];
-  const activeLogIndex = logIndex < logs.length ? logIndex : 0;
+  const activeLogIndex =
+    logIndex !== null && logIndex < logs.length
+      ? logIndex
+      : defaultLogIndex(logs);
 
   return {
     logs,
@@ -57,8 +76,9 @@ interface LogSelectorProps {
 }
 
 /**
- * Radio to switch descriptive logs, labeled by each log's description location.
- * Renders nothing for a single-log borehole.
+ * Toggle buttons to switch descriptive logs, labeled by each log's description location.
+ * Field logs are listed first; other logs keep their document order. Renders
+ * nothing for a single-log borehole.
  */
 export function LogSelector({ logs, value, onChange }: LogSelectorProps) {
   const { t } = useTranslation();
@@ -68,19 +88,21 @@ export function LogSelector({ logs, value, onChange }: LogSelectorProps) {
   }
 
   return (
-    <RadioButtonGroup
-      className="text-sm"
+    <SegmentedControl
       label={t("descriptionLog")}
       value={String(value)}
       onChange={(next) => {
         onChange(Number(next));
       }}
-      options={logs.map((log, index) => ({
-        value: String(index),
-        label:
-          formatCode(log.descriptionLocation) ??
-          `${t("descriptionLog")} ${index + 1}`,
-      }))}
+      options={logs
+        .map((log, index) => ({
+          value: String(index),
+          label:
+            formatCode(log.descriptionLocation) ??
+            `${t("descriptionLog")} ${index + 1}`,
+          isField: isFieldLog(log),
+        }))
+        .toSorted((a, b) => Number(b.isField) - Number(a.isField))}
     />
   );
 }

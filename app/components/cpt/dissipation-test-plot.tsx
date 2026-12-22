@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { createWatermarkMark } from "~/util/plot-config";
 import { Card, CardTitle } from "~/components/card";
 import { PlotFigure } from "~/components/plot-figure";
-import { RadioButtonGroup } from "~/components/radio-button-group";
+import { SegmentedControl } from "~/components/segmented-control";
 import type { DissipationRow, DissipationTest } from "~/types/bro-data";
 
 type TimeScale = "linear" | "log" | "sqrt";
@@ -227,7 +227,7 @@ function DissipationPlot({ test, filename }: DissipationPlotProps) {
 
   return (
     <div>
-      <RadioButtonGroup
+      <SegmentedControl
         value={timeScale}
         onChange={(scale) => {
           analytics.capture("chart_option_changed", {
@@ -239,7 +239,7 @@ function DissipationPlot({ test, filename }: DissipationPlotProps) {
         }}
         label={t("timeScale")}
         options={options}
-        className="mbe-3 text-sm text-gray-12"
+        className="mbe-3"
       />
       <PlotFigure
         render={render}
