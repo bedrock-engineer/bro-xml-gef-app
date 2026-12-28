@@ -1,9 +1,8 @@
 import type {
-  Child,
-  GefBoreData,
-  GefCptData,
-  GefData,
-  GefDissData,
+  FileReference,
+  GefBore,
+  GefCpt,
+  GefDiss,
 } from "@bedrock-engineer/gef-parser";
 import type { Location } from "@bedrock-engineer/bro-xml-parser";
 import type {
@@ -21,14 +20,14 @@ import type {
  */
 export interface GefCPTFile {
   dataType: "GEF-CPT";
-  gef: GefCptData;
+  gef: GefCpt;
   measurements: Array<CPTMeasurement>;
 }
 
 /** A borehole log (boorstaat) loaded from a GEF-BORE file. */
 interface GefBoreFile {
   dataType: "GEF-BORE";
-  gef: GefBoreData;
+  gef: GefBore;
 }
 
 /**
@@ -37,141 +36,107 @@ interface GefBoreFile {
  */
 interface GefDissFile {
   dataType: "GEF-DISS";
-  gef: GefDissData;
+  gef: GefDiss;
   test: DissipationTest;
 }
 
 export type GefFile = GefCPTFile | GefBoreFile | GefDissFile;
 
 /**
- * GEF CPT column quantity numbers (GEF-CPT-Report spec) and the BRO CPT
- * measurement field holding the same quantity. Quantities without a BRO
- * counterpart (derived values such as unit weight or vertical stress) are not
- * charted.
+ * The gef-parser row keys that are also BRO CPT measurement fields. Quantities
+ * without a BRO counterpart (derived values such as unit weight or vertical
+ * stress) are not charted.
  */
-const QUANTITY_TO_FIELD: Partial<Record<number, keyof CPTMeasurement>> = {
-  1: "penetrationLength",
-  2: "coneResistance",
-  3: "localFriction",
-  4: "frictionRatio",
-  5: "porePressureU1",
-  6: "porePressureU2",
-  7: "porePressureU3",
-  8: "inclinationResultant",
-  9: "inclinationNS",
-  10: "inclinationEW",
-  11: "depth",
-  12: "elapsedTime",
-  13: "correctedConeResistance",
-  14: "netConeResistance",
-  15: "poreRatio",
-  21: "inclinationX",
-  22: "inclinationY",
-  23: "electricalConductivity",
-  31: "magneticFieldStrengthX",
-  32: "magneticFieldStrengthY",
-  33: "magneticFieldStrengthZ",
-  34: "magneticFieldStrengthTotal",
-  35: "magneticInclination",
-  36: "magneticDeclination",
-  // Temperature: 39 in the GEF-CPT-Report spec, 129 in the BRO GEF extension
-  39: "temperature",
-  129: "temperature",
-};
+const CPT_FIELDS = [
+  "coneResistance",
+  "localFriction",
+  "frictionRatio",
+  "porePressureU1",
+  "porePressureU2",
+  "porePressureU3",
+  "inclinationResultant",
+  "inclinationNS",
+  "inclinationEW",
+  "elapsedTime",
+  "correctedConeResistance",
+  "netConeResistance",
+  "poreRatio",
+  "inclinationX",
+  "inclinationY",
+  "electricalConductivity",
+  "magneticFieldStrengthX",
+  "magneticFieldStrengthY",
+  "magneticFieldStrengthZ",
+  "magneticFieldStrengthTotal",
+  "magneticInclination",
+  "magneticDeclination",
+  "temperature",
+] as const satisfies ReadonlyArray<keyof CPTMeasurement & keyof CptRow>;
 
-function numeric(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
+type CptRow = GefCpt["rows"][number];
 
 /**
- * Convert GEF CPT rows (keyed by column name) to BRO CPT measurement rows
- * (keyed by quantity). Rows without a penetration length are dropped: every
- * CPT chart plots against depth.
+ * Convert GEF CPT rows to BRO CPT measurement rows. Rows without a
+ * penetration length are dropped: every CPT chart plots against depth. The
+ * depth is the parser's, corrected for inclination.
  */
-function toCptMeasurements(gef: GefCptData): Array<CPTMeasurement> {
-  const fields: Array<[columnName: string, field: keyof CPTMeasurement]> = [];
-  const taken = new Set<keyof CPTMeasurement>();
-  for (const column of gef.columnInfo) {
-    const field = QUANTITY_TO_FIELD[column.quantityNumber];
-    // A field is filled from its first column only (e.g. both 39 and 129)
-    if (field !== undefined && !taken.has(field)) {
-      fields.push([column.name, field]);
-      taken.add(field);
-    }
-  }
-
-  const lengthColumn = fields.find(
-    ([, field]) => field === "penetrationLength",
-  )?.[0];
-  if (lengthColumn === undefined) {
-    return [];
-  }
-
+function toCptMeasurements(gef: GefCpt): Array<CPTMeasurement> {
+  const fields = CPT_FIELDS.filter((field) =>
+    gef.columns.some((column) => column.key === field),
+  );
   const measurements: Array<CPTMeasurement> = [];
-  for (const row of gef.data) {
-    const penetrationLength = numeric(row[lengthColumn]);
-    if (penetrationLength === null) {
+  for (const row of gef.rows) {
+    const { penetrationLength, depth } = row;
+    if (penetrationLength == null) {
       continue;
     }
     const measurement: CPTMeasurement = {
       penetrationLength,
+      depth,
       coneResistance: null,
     };
-    for (const [columnName, field] of fields) {
-      if (field !== "penetrationLength") {
-        measurement[field] = numeric(row[columnName]);
-      }
+    for (const field of fields) {
+      measurement[field] = row[field] ?? null;
     }
     measurements.push(measurement);
   }
   return measurements;
 }
 
-/** GEF-DISS column quantity numbers (GEF-CPT-Report spec) */
-const DISS_QUANTITY_TO_FIELD: Partial<Record<number, keyof DissipationRow>> = {
-  2: "coneResistance",
-  5: "porePressureU1",
-  6: "porePressureU2",
-  7: "porePressureU3",
-  12: "elapsedTime",
-};
+const DISS_FIELDS = [
+  "coneResistance",
+  "porePressureU1",
+  "porePressureU2",
+  "porePressureU3",
+] as const satisfies ReadonlyArray<keyof DissipationRow>;
 
 /**
  * Convert a GEF dissipation test to the BRO shape. Rows without an elapsed
  * time are dropped. The test depth is the parent CPT reference's depth.
  */
-function toDissipationTest(gef: GefDissData): DissipationTest {
-  const fields: Array<[columnName: string, field: keyof DissipationRow]> = [];
-  const taken = new Set<keyof DissipationRow>();
-  for (const column of gef.columnInfo) {
-    const field = DISS_QUANTITY_TO_FIELD[column.quantityNumber];
-    if (field !== undefined && !taken.has(field)) {
-      fields.push([column.name, field]);
-      taken.add(field);
-    }
-  }
-
+function toDissipationTest(gef: GefDiss): DissipationTest {
   const disResult: Array<DissipationRow> = [];
-  for (const row of gef.data) {
+  for (const row of gef.rows) {
+    const elapsedTime = row.elapsedTime ?? null;
+    if (elapsedTime === null) {
+      continue;
+    }
     const record: DissipationRow = {
-      elapsedTime: null,
+      elapsedTime,
       coneResistance: null,
       porePressureU1: null,
       porePressureU2: null,
       porePressureU3: null,
     };
-    for (const [columnName, field] of fields) {
-      record[field] = numeric(row[columnName]);
+    for (const field of DISS_FIELDS) {
+      record[field] = row[field] ?? null;
     }
-    if (record.elapsedTime !== null) {
-      disResult.push(record);
-    }
+    disResult.push(record);
   }
 
-  const startDate = gef.processed.startDate;
   return {
     penetrationLength: getGefDissDepth(gef),
-    phenomenonTime: startDate ? { timePosition: startDate } : null,
+    phenomenonTime: gef.startDate ? { timePosition: gef.startDate } : null,
     disResult,
   };
 }
@@ -181,8 +146,8 @@ function toDissipationTest(gef: GefDissData): DissipationTest {
  * spell the unit out in various ways ("m", "m (meter)"); a depth in another unit
  * is left out.
  */
-function getGefDissDepth(gef: GefDissData): number | null {
-  const { parent } = gef.processed;
+function getGefDissDepth(gef: GefDiss): number | null {
+  const { parent } = gef;
   if (parent?.value === undefined) {
     return null;
   }
@@ -190,24 +155,15 @@ function getGefDissDepth(gef: GefDissData): number | null {
   return unit === "m" ? parent.value : null;
 }
 
-/** Parse a GEF file (CPT, borehole or dissipation test). */
-export async function parseGEF(
-  text: string,
-  filename: string,
-): Promise<GefFile> {
-  // Zod must be configured before gef-parser builds its schemas (see
-  // zod-config.ts), and both are split out of the initial bundle.
-  await import("~/util/zod-config");
+/**
+ * Parse a GEF file (CPT, borehole or dissipation test). Given as bytes, so
+ * the parser can tell UTF-8 from Windows-1252.
+ */
+export async function parseGEF(bytes: ArrayBuffer): Promise<GefFile> {
+  // Split out of the initial bundle
   const { parseGefFile } = await import("@bedrock-engineer/gef-parser");
-  let gef: GefData;
-  try {
-    gef = await parseGefFile(text, filename);
-  } catch (error) {
-    throw isWasmUnsupportedError(error)
-      ? new Error("wasmUnsupported", { cause: error })
-      : error;
-  }
-  switch (gef.fileType) {
+  const gef = parseGefFile(bytes);
+  switch (gef.type) {
     case "CPT": {
       return { dataType: "GEF-CPT", gef, measurements: toCptMeasurements(gef) };
     }
@@ -220,31 +176,6 @@ export async function parseGEF(
   }
 }
 
-/**
- * The gef-parser runs on WebAssembly. Engines that don't honour the CSP
- * 'wasm-unsafe-eval' token (Safari < 16.4, iOS ≤ 15, older in-app WebViews)
- * block its compilation, so every GEF parse fails. Detected here so the user
- * sees "update your browser" instead of a compiler message.
- */
-function isWasmUnsupportedError(reason: unknown): boolean {
-  if (typeof WebAssembly === "undefined") {
-    return true;
-  }
-  const message =
-    reason instanceof Error
-      ? `${reason.name}: ${reason.message}`
-      : String(reason);
-  const haystack = message.toLowerCase();
-  return [
-    "webassembly",
-    "wasm",
-    "unsafe-eval",
-    "code generation", // Chrome: "Wasm code generation disallowed by embedder"
-    "content security policy",
-    "compileerror",
-  ].some((needle) => haystack.includes(needle));
-}
-
 /** True for a GEF file name, which is how uploads are routed to a parser. */
 export function isGefFilename(filename: string): boolean {
   return /\.gef$/i.test(filename);
@@ -252,29 +183,25 @@ export function isGefFilename(filename: string): boolean {
 
 /** The file's location in its own coordinate system, when it has one. */
 export function getGefLocation(data: GefFile): Location | null {
-  const location = data.gef.processed.location;
-  const epsg = location?.coordinateSystem?.epsg;
-  if (
-    location?.originalX === undefined ||
-    location.originalY === undefined ||
-    !epsg
-  ) {
+  const { location } = data.gef;
+  const epsg = location?.system?.epsg;
+  if (location === undefined || !epsg) {
     return null;
   }
-  return { x: location.originalX, y: location.originalY, epsg };
+  return { x: location.x, y: location.y, epsg };
 }
 
 /** Surface elevation and its height system abbreviation (e.g. NAP). */
 export function getGefSurfaceLevel(
   data: GefFile,
 ): { value: number; datum: string | null } | null {
-  const elevation = data.gef.processed.elevation;
-  if (elevation?.surfaceElevation === undefined) {
+  const { elevation } = data.gef;
+  if (elevation === undefined) {
     return null;
   }
   return {
-    value: elevation.surfaceElevation,
-    datum: elevation.heightSystem?.abbreviation ?? null,
+    value: elevation.height,
+    datum: elevation.system?.abbreviation ?? null,
   };
 }
 
@@ -286,13 +213,13 @@ export function getGefFinalDepth(data: GefFile): number | null {
   switch (data.dataType) {
     case "GEF-CPT": {
       return (
-        data.gef.processed.measurements.endDepthOfPenetrationTest?.value ??
+        data.gef.measurements.finalDepth?.value ??
         deepest(data.measurements.map((row) => row.penetrationLength))
       );
     }
     case "GEF-BORE": {
       return (
-        data.gef.processed.measurements.einddiepte?.value ??
+        data.gef.measurements.finalDepth?.value ??
         deepest(data.gef.layers.map((layer) => layer.depthBottom))
       );
     }
@@ -323,8 +250,8 @@ function referenceKey(name: string): string {
 
 function fileKeys(file: GefFile, filename: string): Set<string> {
   const keys = new Set([referenceKey(filename)]);
-  if (file.gef.processed.testId) {
-    keys.add(referenceKey(file.gef.processed.testId));
+  if (file.gef.testId) {
+    keys.add(referenceKey(file.gef.testId));
   }
   return keys;
 }
@@ -333,7 +260,7 @@ export interface LinkedDissipationTests {
   /** Loaded dissipation tests of this CPT, shallowest first */
   loaded: Array<DissipationTest>;
   /** The CPT's CHILD references that match no loaded file */
-  missing: Array<Child>;
+  missing: Array<FileReference>;
 }
 
 /**
@@ -348,8 +275,8 @@ export function findLinkedDissipationTests(
   files: Record<string, LoadedData>,
 ): LinkedDissipationTests {
   const cptKeys = fileKeys(cpt, cptFilename);
-  const children = cpt.gef.processed.children;
-  const matchedChildren = new Set<Child>();
+  const { children } = cpt.gef;
+  const matchedChildren = new Set<FileReference>();
   const loaded: Array<DissipationTest> = [];
 
   for (const [filename, file] of Object.entries(files)) {
@@ -360,7 +287,7 @@ export function findLinkedDissipationTests(
     const child = children.find((candidate) =>
       dissKeys.has(referenceKey(candidate.reference)),
     );
-    const parent = file.gef.processed.parent?.reference;
+    const parent = file.gef.parent?.reference;
     if (child !== undefined) {
       matchedChildren.add(child);
     }

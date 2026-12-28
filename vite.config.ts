@@ -23,7 +23,7 @@ export default defineConfig({
       workbox: {
         globDirectory: clientAssetsDir,
         // Self-hosted IBM Plex (woff2 only; every browser we support reads it)
-        globPatterns: ["**/*.{js,css,wasm,woff2}", "*.{ico,png,svg,gef}"],
+        globPatterns: ["**/*.{js,css,woff2}", "*.{ico,png,svg,gef}"],
         navigateFallback: null,
         runtimeCaching: [
           {
@@ -45,11 +45,7 @@ export default defineConfig({
       manifest: false,
     }),
   ],
-  assetsInclude: ["**/*.wasm"],
   resolve: {
     tsconfigPaths: true,
-  },
-  optimizeDeps: {
-    exclude: ["@bedrock-engineer/gef-parser"],
   },
 });

@@ -83,7 +83,7 @@ export function getQualityRegime(data: LoadedData): string | null {
  */
 export function getReportDate(data: LoadedData): string | null {
   if (isGefFile(data)) {
-    return data.gef.processed.startDate ?? null;
+    return data.gef.startDate ?? null;
   }
   // BRO gives `{ voidReason }` instead of a date it does not know.
   return "researchReportDate" in data &&
@@ -281,7 +281,7 @@ export interface RemovedLayer {
 export function getRemovedLayers(data: AnyCPTData): Array<RemovedLayer> {
   return memoize(removedLayerCache, data, () =>
     isGefCPTData(data)
-      ? data.gef.processed.preExcavationLayers.map((layer, index) => ({
+      ? data.gef.preExcavationLayers.map((layer, index) => ({
           sequenceNumber: index + 1,
           upperBoundary: layer.depthTop,
           lowerBoundary: layer.depthBottom,

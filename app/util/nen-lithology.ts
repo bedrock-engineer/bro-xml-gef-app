@@ -9,7 +9,7 @@
 import {
   NEN5104_ADMIXTURES,
   type SoilCode,
-} from "@bedrock-engineer/gef-parser/bore-codes";
+} from "@bedrock-engineer/gef-parser/spec";
 import {
   type BaseLithology,
   compositionBands,

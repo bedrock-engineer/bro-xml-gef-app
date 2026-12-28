@@ -103,6 +103,7 @@
 #MEASUREMENTTEXT= 21, nee, bewerking onderbrekingen uitgevoerd
 #MEASUREMENTTEXT= 42, MAHN, methode verticale positiebepaling
 #MEASUREMENTTEXT= 43, LDGZ, methode locatiebepaling
+#MEASUREMENTTEXT= 44, 111 graden t.o.v. noord, oriëntatie X-as hellingmeting
 #MEASUREMENTTEXT= 101, Bronhouder, 52766179, 31
 #MEASUREMENTTEXT= 102, opdracht publieke taakuitvoering, kader aanlevering
 #MEASUREMENTTEXT= 103, infrastructuur land, kader inwinning

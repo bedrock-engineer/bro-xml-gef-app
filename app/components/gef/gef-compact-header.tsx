@@ -33,7 +33,7 @@ interface CompactGefHeaderProps {
  */
 export function CompactGefHeader({ filename, file }: CompactGefHeaderProps) {
   const { t } = useTranslation();
-  const { processed } = file.gef;
+  const { gef } = file;
 
   const dataType = {
     "GEF-CPT": t("gefConePenetrationTest"),
@@ -43,7 +43,7 @@ export function CompactGefHeader({ filename, file }: CompactGefHeaderProps) {
 
   return (
     <CompactHeaderWrapper
-      testId={processed.testId ?? null}
+      testId={gef.testId ?? null}
       actions={
         <CsvDownloadButton
           filename={filename}
@@ -56,14 +56,14 @@ export function CompactGefHeader({ filename, file }: CompactGefHeaderProps) {
         <FilenameRow filename={filename} />
         <HeaderRow
           label={t("projectId")}
-          value={processed.projectId}
+          value={gef.projectId}
           copyable
           copyField="project_id"
         />
-        <HeaderRow label={t("operator")} value={processed.company?.name} />
+        <HeaderRow label={t("operator")} value={gef.company?.name} />
         <HeaderRow
           label={t("startDate")}
-          value={processed.startDate && formatDate(processed.startDate)}
+          value={gef.startDate && formatDate(gef.startDate)}
         />
         <HeaderRow label={t("dataType")} value={dataType} />
       </HeaderColumn>
@@ -73,7 +73,7 @@ export function CompactGefHeader({ filename, file }: CompactGefHeaderProps) {
         <SurfaceLevelRow
           offset={getSurfaceLevel(file)}
           datum={getVerticalDatum(file)}
-          localReference={file.gef.processed.elevation?.localReference}
+          localReference={gef.texts.ownReferenceLevel?.value}
         />
         <DepthRow
           label={
@@ -93,7 +93,7 @@ function TypeSpecificRows({ file }: { file: GefFile }) {
   switch (file.dataType) {
     case "GEF-CPT": {
       // Usually dissipation tests, as separate GEF files
-      const linkedFiles = file.gef.headers.CHILD?.length ?? 0;
+      const linkedFiles = file.gef.children.length;
       return (
         <HeaderRow
           label={t("childGefFiles")}
@@ -102,8 +102,8 @@ function TypeSpecificRows({ file }: { file: GefFile }) {
       );
     }
     case "GEF-BORE": {
-      const { texts, measurements } = file.gef.processed;
-      const waterLevel = measurements.grondwaterstandTijdensBoren;
+      const { texts, measurements } = file.gef;
+      const waterLevel = measurements.groundwaterLevelDuringDrilling;
       return (
         <>
           <WaterLevelRow
@@ -113,13 +113,10 @@ function TypeSpecificRows({ file }: { file: GefFile }) {
                 : null
             }
           />
-          <HeaderRow
-            label={t("placeName")}
-            value={texts.plaatsUitvoering?.value}
-          />
+          <HeaderRow label={t("placeName")} value={texts.locationName?.value} />
           <HeaderRow
             label={t("drillingCompany")}
-            value={texts.boorfirma?.value}
+            value={texts.drillingCompany?.value}
           />
         </>
       );
@@ -129,7 +126,7 @@ function TypeSpecificRows({ file }: { file: GefFile }) {
         <>
           <HeaderRow
             label={t("parentCpt")}
-            value={file.gef.processed.parent?.reference}
+            value={file.gef.parent?.reference}
           />
           <DepthRow
             label={t("dissipationDepth")}

@@ -1,32 +1,36 @@
-import type { BoreLayer, BoreSpecimen } from "@bedrock-engineer/gef-parser";
-import {
-  formatSpecimenCode,
-  SPECIMEN_CODES,
-} from "@bedrock-engineer/gef-parser/bore";
-import { decodeBoreCode } from "@bedrock-engineer/gef-parser/bore-codes";
+import type {
+  BoreLayer,
+  BoreSpecimen,
+  GefColumn,
+} from "@bedrock-engineer/gef-parser";
+import { describeSoilCode } from "@bedrock-engineer/gef-parser/spec";
 import * as Plot from "@observablehq/plot";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Card, CardTitle } from "~/components/card";
+import {
+  DETAILS_HEADER_HEIGHT,
+  type DetailsTableLayout,
+} from "~/components/depth-table";
 import { Legend, LegendItem } from "~/components/legend-item";
 import { PlotDownloadButtons } from "~/components/plot-download-buttons";
 import { PlotFigure } from "~/components/plot-figure";
 import { SegmentedControl } from "~/components/segmented-control";
 import { SoilLegend } from "~/components/soil-legend";
-import type { Locale } from "~/site/site-config";
-import { useLocale } from "~/site/use-site";
 import { analytics } from "~/util/analytics";
 import { injectHatchPatterns, type SoilBand } from "~/util/bro-lithology";
 import { buildNenSoilBands, collectNenSoilLegend } from "~/util/nen-lithology";
 import {
   createWatermarkMark,
-  depthYAxis,
+  depthYScaleOptions,
   groundwaterMarks,
   hiddenXAxisConfig,
   MIN_LAYER_HEIGHT_PX,
   PLOT_MARGINS,
   type TranslateFunction,
 } from "~/util/plot-config";
+import { GefLayerTable } from "./gef-layer-table";
+import { formatCoded, formatSpecimenDepths } from "./specimen-table";
 
 const SPECIMEN_COLOR = "#e11d48";
 /** Sample intervals sit in a narrow column right of the soil bands, as the
@@ -34,11 +38,20 @@ const SPECIMEN_COLOR = "#e11d48";
 const SPECIMEN_X1 = 1.01;
 const SPECIMEN_X2 = 1.06;
 
+// What each layer says is in the table beside the chart, so the SVG only needs
+// room for the samples and the groundwater marker, as in the BHR-GT bore log.
+const MARGIN_RIGHT = 100;
+// Soil bands sit flush with the top of the plot frame, level with the table
+// body; the depth unit is in the HTML header above the chart.
+const MARGIN_TOP = 0;
+
 const midDepth = (d: { depthTop: number; depthBottom: number }) =>
   d.depthTop + (d.depthBottom - d.depthTop) / 2;
 
 interface GefBorePlotProps {
   layers: Array<BoreLayer>;
+  /** The file's columns, for the units of the layer values in the table */
+  columns: Array<GefColumn>;
   specimens: Array<BoreSpecimen>;
   /** Groundwater depth during drilling, m below surface */
   groundwaterLevel: number | null;
@@ -51,36 +64,39 @@ interface GefBorePlotProps {
 
 /**
  * Bore log (boorstaat) of a GEF borehole: NEN 5104 soil composition bands,
- * the driller's remarks beside them, sample intervals and the groundwater
- * level during drilling. Laid out like the BHR-GT bore log.
+ * sample intervals and the groundwater level during drilling, with a table of
+ * what each layer says beside it. Laid out like the BHR-GT bore log.
  */
 export function GefBorePlot({
   layers,
+  columns,
   specimens,
   groundwaterLevel,
   surfaceNap,
   baseFilename,
-  // The soil column is as wide as the BHR-GT bore log's (150 px); the wide
-  // right margin holds the driller's remarks
-  width = PLOT_MARGINS.left + 150 + PLOT_MARGINS.right,
+  // The soil column is as wide as the BHR-GT bore log's (150 px)
+  width = PLOT_MARGINS.left + 150 + MARGIN_RIGHT,
   height = 800,
 }: GefBorePlotProps) {
   const { t } = useTranslation();
-  const locale = useLocale();
   const containerRef = useRef<HTMLDivElement>(null);
   const [napMode, setNapMode] = useState(false);
+  const [tableLayout, setTableLayout] = useState<DetailsTableLayout | "hidden">(
+    "scaled",
+  );
   // In NAP mode the y axis still positions by depth, but tick labels show the
   // NAP elevation (surface − depth) instead of depth below surface.
   const useNap = napMode && surfaceNap !== null;
+
+  const minDepth = Math.min(...layers.map((layer) => layer.depthTop));
+  const maxDepth = Math.max(...layers.map((layer) => layer.depthBottom));
 
   function render() {
     if (layers.length === 0) {
       return null;
     }
 
-    const minDepth = Math.min(...layers.map((layer) => layer.depthTop));
-    const maxDepth = Math.max(...layers.map((layer) => layer.depthBottom));
-    const plotHeight = height - PLOT_MARGINS.top - PLOT_MARGINS.bottom;
+    const plotHeight = height - MARGIN_TOP - PLOT_MARGINS.bottom;
     const pixelsPerMeter = plotHeight / (maxDepth - minDepth);
     const labelledLayers = layers.filter(
       (layer) =>
@@ -96,18 +112,18 @@ export function GefBorePlot({
       width,
       height,
       marginLeft: PLOT_MARGINS.left,
-      marginRight: PLOT_MARGINS.right,
+      marginRight: MARGIN_RIGHT,
+      marginTop: MARGIN_TOP,
       marginBottom: PLOT_MARGINS.bottom,
       // Pass fill values verbatim (hex colours and url(#pattern) refs)
       color: { type: "identity" },
       x: hiddenXAxisConfig,
+      // Shares its domain + range with the table's d3 scale
       y: {
-        ...depthYAxis(t as TranslateFunction),
-        domain: [minDepth, maxDepth],
-        ...(useNap && {
-          label: "m NAP",
-          tickFormat: (depth: number) => (surfaceNap - depth).toFixed(1),
-        }),
+        ...depthYScaleOptions(height, minDepth, maxDepth, MARGIN_TOP),
+        tickFormat: useNap
+          ? (depth: number) => (surfaceNap - depth).toFixed(1)
+          : undefined,
       },
       marks: [
         Plot.rect(bands, {
@@ -141,7 +157,7 @@ export function GefBorePlot({
         Plot.text(labelledLayers, {
           x: 0.5,
           y: midDepth,
-          text: (layer: BoreLayer) => decodeBoreCode(layer.soilCode),
+          text: (layer: BoreLayer) => describeSoilCode(layer.soil),
           fill: "black",
           stroke: "white",
           strokeWidth: 2,
@@ -151,29 +167,26 @@ export function GefBorePlot({
           lineWidth: 8,
           lineHeight: 1,
         }),
-        // The driller's remarks in the right margin
-        Plot.text(labelledLayers, {
-          x: 1,
-          y: midDepth,
-          text: (layer: BoreLayer) => layer.description ?? "",
-          fontSize: 9,
-          textAnchor: "start",
-          dx: 22,
-          lineWidth: 16,
-          lineHeight: 1,
-        }),
-        Plot.rect(specimens, {
-          x1: SPECIMEN_X1,
-          x2: SPECIMEN_X2,
-          y1: "depthTop",
-          y2: "depthBottom",
-          fill: SPECIMEN_COLOR,
-          stroke: "white",
-          strokeWidth: 0.5,
-          title: (specimen: BoreSpecimen) =>
-            formatSpecimenTitle(specimen, locale, t as TranslateFunction),
-          tip: true,
-        }),
+        // A sample without both depths can't be drawn
+        Plot.rect(
+          specimens.filter(
+            (specimen) =>
+              specimen.depthTop !== undefined &&
+              specimen.depthBottom !== undefined,
+          ),
+          {
+            x1: SPECIMEN_X1,
+            x2: SPECIMEN_X2,
+            y1: "depthTop",
+            y2: "depthBottom",
+            fill: SPECIMEN_COLOR,
+            stroke: "white",
+            strokeWidth: 0.5,
+            title: (specimen: BoreSpecimen) =>
+              formatSpecimenTitle(specimen, t as TranslateFunction),
+            tip: true,
+          },
+        ),
         // Groundwater level during drilling
         ...groundwaterMarks(
           groundwaterLevel,
@@ -200,41 +213,93 @@ export function GefBorePlot({
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle>{t("boreLog")}</CardTitle>
-        {surfaceNap !== null && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {surfaceNap !== null && (
+            <SegmentedControl
+              aria-label={t("verticalReference")}
+              label={t("depth")}
+              value={napMode ? "nap" : "mv"}
+              onChange={(reference) => {
+                analytics.capture("chart_option_changed", {
+                  chart: "gef_bore",
+                  option: "vertical_reference",
+                  value: reference,
+                });
+                setNapMode(reference === "nap");
+              }}
+              options={[
+                { value: "mv", label: "m -mv" },
+                { value: "nap", label: "m NAP" },
+              ]}
+            />
+          )}
+
           <SegmentedControl
-            aria-label={t("verticalReference")}
-            value={napMode ? "nap" : "mv"}
-            onChange={(reference) => {
+            aria-label={t("tableLayout")}
+            label={t("detailsTable")}
+            value={tableLayout}
+            onChange={(layout) => {
               analytics.capture("chart_option_changed", {
                 chart: "gef_bore",
-                option: "vertical_reference",
-                value: reference,
+                option: "table_layout",
+                value: layout,
               });
-              setNapMode(reference === "nap");
+              setTableLayout(layout);
             }}
             options={[
-              { value: "mv", label: "m -mv" },
-              { value: "nap", label: "m NAP" },
+              { value: "scaled", label: t("tableLayoutScaled") },
+              { value: "rows", label: t("tableLayoutRows") },
+              { value: "hidden", label: t("tableLayoutHidden") },
             ]}
           />
-        )}
+        </div>
       </div>
 
-      <PlotFigure
-        render={render}
-        deps={[
-          layers,
-          specimens,
-          groundwaterLevel,
-          surfaceNap,
-          useNap,
-          width,
-          height,
-          locale,
-          t,
-        ]}
-        containerRef={containerRef}
-      />
+      {/* No wrapping: the table reads the chart's depths, so it must stay
+          beside it. */}
+      <div className="flex items-start justify-center gap-2">
+        {/* Spacer matches the table's header band so the chart's flush plot
+            frame lines up with the table body on the same depths. */}
+        <div className="flex shrink-0 flex-col">
+          <div
+            className="flex items-end px-1 pbe-0.5 text-[10px] font-semibold text-gray-11"
+            style={{ height: DETAILS_HEADER_HEIGHT }}
+          >
+            {useNap ? "m NAP" : "m -mv"}
+          </div>
+
+          <PlotFigure
+            render={render}
+            deps={[
+              layers,
+              specimens,
+              groundwaterLevel,
+              surfaceNap,
+              useNap,
+              width,
+              height,
+              t,
+            ]}
+            containerRef={containerRef}
+          />
+        </div>
+
+        {/* On narrow screens the table scrolls sideways within its own box
+            rather than widening the page. */}
+        {tableLayout !== "hidden" && layers.length > 0 && (
+          <div className="scroll-fade-x min-w-0">
+            <GefLayerTable
+              layers={layers}
+              columns={columns}
+              height={height}
+              depthRange={[minDepth, maxDepth]}
+              surfaceNap={surfaceNap}
+              napMode={useNap}
+              layout={tableLayout}
+            />
+          </div>
+        )}
+      </div>
 
       <SoilLegend
         soils={collectNenSoilLegend(layers)}
@@ -258,44 +323,31 @@ export function GefBorePlot({
 function formatLayerTitle(layer: BoreLayer): string {
   const lines = [
     `${layer.depthTop.toFixed(2)} – ${layer.depthBottom.toFixed(2)} m`,
-    [layer.soilCode, ...layer.additionalCodes].join(" "),
+    [layer.soilCode, ...layer.codes].join(" "),
   ];
   if (layer.soilText && layer.soilText !== layer.soilCode) {
     lines.push(layer.soilText);
   }
-  if (layer.description) {
-    lines.push(layer.description);
+  if (layer.remark) {
+    lines.push(layer.remark);
   }
   return lines.join("\n");
 }
 
 function formatSpecimenTitle(
   specimen: BoreSpecimen,
-  locale: Locale,
   t: TranslateFunction,
 ): string {
-  const code = specimen.monstercode ? ` (${specimen.monstercode})` : "";
+  const code = specimen.code ? ` (${specimen.code})` : "";
   const details = [
-    formatSpecimenCode(
-      specimen.geroerdOngeroerd,
-      SPECIMEN_CODES.geroerd,
-      locale,
-    ),
-    formatSpecimenCode(
-      specimen.monstersteekapparaat,
-      SPECIMEN_CODES.monstersteekapparaat,
-      locale,
-    ),
-    formatSpecimenCode(
-      specimen.monstermethode,
-      SPECIMEN_CODES.monstermethode,
-      locale,
-    ),
+    formatCoded(specimen.disturbance),
+    formatCoded(specimen.sampler),
+    formatCoded(specimen.method),
   ].filter(Boolean);
 
   return [
-    `${t("specimen")} ${specimen.specimenNumber}${code}`,
-    `${specimen.depthTop.toFixed(2)} – ${specimen.depthBottom.toFixed(2)} m`,
+    `${t("specimen")} ${specimen.number}${code}`,
+    `${formatSpecimenDepths(specimen)} m`,
     ...(details.length > 0 ? [details.join(", ")] : []),
   ].join("\n");
 }

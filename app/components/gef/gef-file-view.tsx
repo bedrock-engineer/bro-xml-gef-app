@@ -1,6 +1,3 @@
-// gef-parser's submodules build zod schemas when they load, so zod must be
-// configured first (see zod-config.ts). Keep this import first.
-import "~/util/zod-config";
 import { type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { DissipationTestPlots } from "~/components/cpt/dissipation-test-plot";
@@ -76,10 +73,11 @@ export default function GefFileView({
         <>
           <GefBorePlot
             layers={file.gef.layers}
-            specimens={file.gef.processed.specimens}
+            columns={file.gef.raw.columns}
+            specimens={file.gef.specimens}
             groundwaterLevel={
-              file.gef.processed.measurements.grondwaterstandTijdensBoren
-                ?.value ?? null
+              file.gef.measurements.groundwaterLevelDuringDrilling?.value ??
+              null
             }
             surfaceNap={
               // The NAP toggle needs a NAP surface level (not e.g. Belgian TAW)
@@ -87,7 +85,10 @@ export default function GefFileView({
             }
             baseFilename={baseFilename}
           />
-          <SpecimenTable specimens={file.gef.processed.specimens} />
+          <SpecimenTable
+            specimens={file.gef.specimens}
+            remarks={file.gef.specimenRemarks}
+          />
         </>
       )}
 

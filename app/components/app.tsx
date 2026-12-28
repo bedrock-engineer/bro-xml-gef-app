@@ -78,9 +78,6 @@ function translateError(error: string, t: TFunction): string {
   if (error === "UNKNOWN_BRO_TYPE" || error === "unknownBROFileType") {
     return t("unknownBROFileType");
   }
-  if (error === "wasmUnsupported") {
-    return t(error);
-  }
   if (error === "INVALID_XML" || error === "invalidXML") {
     return t("invalidXML");
   }
@@ -108,7 +105,7 @@ function parseErrorCode(reason: unknown): string {
     return reason.code;
   }
   if (reason instanceof Error) {
-    return ["unknownBROFileType", "wasmUnsupported"].includes(reason.message)
+    return reason.message === "unknownBROFileType"
       ? reason.message
       : reason.name;
   }
@@ -139,14 +136,17 @@ interface LaunchQueue {
 }
 
 /**
- * Parse a file's text: GEF by extension, BRO XML otherwise
+ * Parse a file: GEF by extension, BRO XML otherwise. GEF gets the bytes, as
+ * not every GEF file is UTF-8.
  */
-function parseText(text: string, filename: string): Promise<LoadedData> {
-  return isGefFilename(filename) ? parseGEF(text, filename) : parseBRO(text);
+function parseBytes(bytes: ArrayBuffer, filename: string): Promise<LoadedData> {
+  return isGefFilename(filename)
+    ? parseGEF(bytes)
+    : parseBRO(new TextDecoder().decode(bytes));
 }
 
 async function parseFile(file: File): Promise<LoadedData> {
-  return parseText(await file.text(), file.name);
+  return parseBytes(await file.arrayBuffer(), file.name);
 }
 
 interface AppProps {
@@ -314,11 +314,11 @@ export function App({ routeObject }: AppProps) {
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
-      const text = await response.text();
+      const bytes = await response.arrayBuffer();
       return {
         filename,
-        data: await parseText(text, filename),
-        original: new Blob([text], {
+        data: await parseBytes(bytes, filename),
+        original: new Blob([bytes], {
           type: isGefFilename(filename) ? "text/plain" : "application/xml",
         }),
       };

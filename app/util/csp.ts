@@ -38,10 +38,8 @@ export function contentSecurityPolicy(nonce: string): string {
     "default-src 'self'",
     // The nonce covers React Router's inline hydration scripts and the
     // JSON-LD block in root.tsx.
-    // 'wasm-unsafe-eval' lets the GEF parser compile its WebAssembly module;
-    // it does not allow eval() or new Function().
     list(
-      `script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval'`,
+      `script-src 'self' 'nonce-${nonce}'`,
       "https://counterscale.bedrock-engineer.workers.dev",
       posthog,
     ),

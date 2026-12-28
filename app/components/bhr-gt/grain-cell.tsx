@@ -40,9 +40,15 @@ export function GrainCell({ height, range, label }: GrainCellProps) {
       {range && (
         <circle cx={xGrain(range.mid)} cy={height / 2} r={2.5} fill="#b45309">
           <title>
-            {label
-              ? `${label} · ${range.min}–${range.max} µm`
-              : `${range.min}–${range.max} µm`}
+            {[
+              label,
+              // A measured median is one value, a class a range
+              range.min === range.max
+                ? `${range.min} µm`
+                : `${range.min}–${range.max} µm`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </title>
         </circle>
       )}

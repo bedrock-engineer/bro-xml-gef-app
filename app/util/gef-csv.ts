@@ -9,10 +9,10 @@ export function gefToCsv(file: GefFile): string {
   switch (file.dataType) {
     // The parsed rows: the file's columns plus the parser's computed depths
     case "GEF-CPT": {
-      return csvFormat(file.gef.data);
+      return csvFormat(file.gef.rows);
     }
     case "GEF-DISS": {
-      return csvFormat(file.gef.data);
+      return csvFormat(file.gef.rows);
     }
     case "GEF-BORE": {
       return csvFormat(
@@ -21,8 +21,8 @@ export function gefToCsv(file: GefFile): string {
           depthBottom: layer.depthBottom,
           soilCode: layer.soilCode,
           soilText: layer.soilText,
-          additionalCodes: layer.additionalCodes.join(" "),
-          description: layer.description ?? "",
+          codes: layer.codes.join(" "),
+          remark: layer.remark ?? "",
           sandMedian: layer.sandMedian ?? "",
           gravelMedian: layer.gravelMedian ?? "",
           clayPercent: layer.clayPercent ?? "",
@@ -30,6 +30,13 @@ export function gefToCsv(file: GefFile): string {
           sandPercent: layer.sandPercent ?? "",
           gravelPercent: layer.gravelPercent ?? "",
           organicPercent: layer.organicPercent ?? "",
+          // Columns that the file adds, with their unit
+          ...Object.fromEntries(
+            layer.userDefined.map(({ name, unit, value }) => [
+              unit && unit !== "-" ? `${name} (${unit})` : name,
+              value ?? "",
+            ]),
+          ),
         })),
       );
     }

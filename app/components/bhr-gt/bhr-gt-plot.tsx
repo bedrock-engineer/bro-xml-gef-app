@@ -12,11 +12,11 @@ import {
 } from "./determination-types";
 import { Card, CardTitle } from "~/components/card";
 import { Legend, LegendItem } from "~/components/legend-item";
+import { BhrgtDetailsTable } from "./bhr-gt-details-table";
 import {
-  BhrgtDetailsTable,
   DETAILS_HEADER_HEIGHT,
   type DetailsTableLayout,
-} from "./bhr-gt-details-table";
+} from "~/components/depth-table";
 import { PlotDownloadButtons } from "~/components/plot-download-buttons";
 import { PlotFigure } from "~/components/plot-figure";
 import {

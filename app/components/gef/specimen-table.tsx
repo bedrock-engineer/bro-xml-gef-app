@@ -1,33 +1,38 @@
-import type { BoreSpecimen } from "@bedrock-engineer/gef-parser";
-import {
-  formatSpecimenCode,
-  SPECIMEN_CODES,
-} from "@bedrock-engineer/gef-parser/bore";
+import type { BoreSpecimen, Coded } from "@bedrock-engineer/gef-parser";
 import { useTranslation } from "react-i18next";
 import { Card, CardTitle } from "~/components/card";
-import { useLocale } from "~/site/use-site";
 
 interface SpecimenTableProps {
   specimens: Array<BoreSpecimen>;
+  /** GEF stores sample remarks once for the whole file */
+  remarks: Array<string>;
+}
+
+/** A specimen code in words, else as in the file */
+export function formatCoded(coded: Coded | undefined): string | undefined {
+  return coded && (coded.text ?? coded.value);
+}
+
+const code = (coded: Coded | undefined) => formatCoded(coded) ?? "–";
+
+const formatDepth = (depth: number | undefined) =>
+  depth === undefined ? "?" : depth.toFixed(2);
+
+/** "1.20 – 1.50", with "?" for a depth the file doesn't give */
+export function formatSpecimenDepths(specimen: BoreSpecimen): string {
+  return `${formatDepth(specimen.depthTop)} – ${formatDepth(specimen.depthBottom)}`;
 }
 
 const th = "py-2 px-2 text-gray-11 font-medium";
 const td = "py-2 px-2";
 
 /** Samples taken from a GEF borehole */
-export function SpecimenTable({ specimens }: SpecimenTableProps) {
+export function SpecimenTable({ specimens, remarks }: SpecimenTableProps) {
   const { t } = useTranslation();
-  const locale = useLocale();
 
   if (specimens.length === 0) {
     return null;
   }
-
-  // GEF stores sample remarks once for the whole file
-  const remarks = specimens[0]?.remarks ?? [];
-
-  const code = (value: string | undefined, list: keyof typeof SPECIMEN_CODES) =>
-    formatSpecimenCode(value, SPECIMEN_CODES[list], locale) ?? "–";
 
   return (
     <Card>
@@ -77,35 +82,26 @@ export function SpecimenTable({ specimens }: SpecimenTableProps) {
           <tbody>
             {specimens.map((specimen) => (
               <tr
-                key={specimen.specimenNumber}
+                key={specimen.number}
                 className="border-be border-gray-4 last:border-0"
               >
-                <td className={td}>{specimen.specimenNumber}</td>
-                <td className={td}>{specimen.monstercode ?? "–"}</td>
+                <td className={td}>{specimen.number}</td>
+                <td className={td}>{specimen.code ?? "–"}</td>
                 <td className={`${td} whitespace-nowrap`}>
-                  {specimen.depthTop.toFixed(2)} –{" "}
-                  {specimen.depthBottom.toFixed(2)}
+                  {formatSpecimenDepths(specimen)}
                 </td>
+                <td className={`${td} text-end`}>{specimen.diameter ?? "–"}</td>
                 <td className={`${td} text-end`}>
-                  {specimen.diameterMonster ?? "–"}
-                </td>
-                <td className={`${td} text-end`}>
-                  {specimen.diameterMonstersteekapparaat ?? "–"}
+                  {specimen.samplerDiameter ?? "–"}
                 </td>
                 <td className={`${td} whitespace-nowrap`}>
-                  {[specimen.monsterdatum, specimen.monstertijd]
-                    .filter(Boolean)
-                    .join(" ") || "–"}
+                  {[specimen.date, specimen.time].filter(Boolean).join(" ") ||
+                    "–"}
                 </td>
+                <td className={td}>{code(specimen.disturbance)}</td>
+                <td className={td}>{code(specimen.sampler)}</td>
                 <td className={td}>
-                  {code(specimen.geroerdOngeroerd, "geroerd")}
-                </td>
-                <td className={td}>
-                  {code(specimen.monstersteekapparaat, "monstersteekapparaat")}
-                </td>
-                <td className={td}>
-                  {code(specimen.dikDunwandig, "dikDunwandig")} /{" "}
-                  {code(specimen.monstermethode, "monstermethode")}
+                  {code(specimen.samplerWall)} / {code(specimen.method)}
                 </td>
               </tr>
             ))}
