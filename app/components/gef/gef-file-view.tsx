@@ -96,7 +96,7 @@ export default function GefFileView({
         <DissipationTestPlots tests={[file.test]} baseFilename={baseFilename} />
       )}
 
-      <DetailedGefHeaders file={file} />
+      <DetailedGefHeaders file={file} files={files} />
     </>
   );
 }

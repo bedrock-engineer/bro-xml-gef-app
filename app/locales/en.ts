@@ -813,7 +813,8 @@ export default {
       "{{count}} linked dissipation test isn't loaded ({{references}}). Add its GEF file to see it here.",
     dissipationTestsNotLoaded_other:
       "{{count}} linked dissipation tests aren't loaded ({{references}}). Add their GEF files to see them here.",
-    reference: "Reference",
+    position: "Position",
+    loadedAs: "loaded as {{filename}}",
     fileMetadata: "File Metadata",
     testId: "Test ID",
     startTime: "Start Time",

@@ -816,7 +816,8 @@ export default {
       "{{count}} gekoppelde dissipatieproef is niet geladen ({{references}}). Voeg het GEF-bestand toe om hem hier te zien.",
     dissipationTestsNotLoaded_other:
       "{{count}} gekoppelde dissipatieproeven zijn niet geladen ({{references}}). Voeg de GEF-bestanden toe om ze hier te zien.",
-    reference: "Referentie",
+    position: "Positie",
+    loadedAs: "geladen als {{filename}}",
     fileMetadata: "Bestandsmetadata",
     testId: "Test-ID",
     startTime: "Starttijd",

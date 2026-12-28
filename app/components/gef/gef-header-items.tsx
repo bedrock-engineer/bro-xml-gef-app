@@ -18,7 +18,8 @@ import {
 } from "~/locales/gef-cpt-labels-nl";
 import type { Locale } from "~/site/site-config";
 import { useLocale } from "~/site/use-site";
-import type { GefFile } from "~/types/gef";
+import type { LoadedData } from "~/types/bro-data";
+import { findReferencedFile, type GefFile } from "~/types/gef";
 import type { HeaderItem, HeaderSection } from "~/types/header-types";
 import { formatMetres } from "~/util/format";
 import { formatCoded } from "./specimen-table";
@@ -459,9 +460,62 @@ function dialectItems(
   ];
 }
 
+interface ReferenceTableProps {
+  references: Array<FileReference>;
+  /** Every loaded file, to find the referenced ones among them */
+  files: Record<string, LoadedData>;
+}
+
+/**
+ * Files that a GEF file names in #CHILD or #PARENT. A reference can be a test
+ * ID, so for a loaded file that it names that way, the file name is given too.
+ */
+function ReferenceTable({ references, files }: ReferenceTableProps) {
+  const { t } = useTranslation();
+  return (
+    <table className="tabular-nums">
+      <thead>
+        <tr>
+          <th className={`${cell} text-start`}>{t("filename")}</th>
+          <th className={`${cell} text-start`}>{t("position")}</th>
+          <th className={`${cell} text-start`}>{t("description")}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {references.map((reference, index) => {
+          const loaded = findReferencedFile(reference.reference, files);
+          const position = [
+            reference.value === undefined
+              ? undefined
+              : withUnit(formatNumber(reference.value), reference.unit),
+            reference.quantity,
+          ]
+            .filter(Boolean)
+            .join(" ");
+          return (
+            <tr key={index}>
+              <td className={cell}>
+                {reference.reference}
+                {loaded?.byTestId && (
+                  <div className="text-gray-10">
+                    {t("loadedAs", { filename: loaded.filename })}
+                  </div>
+                )}
+              </td>
+              <td className={cell}>{position}</td>
+              <td className={cell}>{reference.comment}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
 /** Dissipation tests and other files that belong to this one (#CHILD) */
 function childItems(
   children: Array<FileReference>,
+  files: Record<string, LoadedData>,
   t: TFunction,
 ): Array<HeaderItem> {
   if (children.length === 0) {
@@ -470,48 +524,28 @@ function childItems(
   return [
     {
       label: t("childGefFilesCount", { count: children.length }),
-      value: (
-        <table className="tabular-nums">
-          <thead>
-            <tr>
-              <th className={`${cell} text-start`}>#</th>
-              <th className={`${cell} text-start`}>{t("reference")}</th>
-              <th className={`${cell} text-end`}>{t("depth")}</th>
-              <th className={`${cell} text-start`}>{t("description")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {children.map((child, index) => (
-              <tr key={index}>
-                <td className={cell}>{index + 1}</td>
-                <td className={cell}>{child.reference}</td>
-                <td className={`${cell} text-end`}>
-                  {child.value === undefined
-                    ? ""
-                    : `${child.value} ${child.unit ?? ""}`}
-                </td>
-                <td className={cell}>
-                  {[child.quantity, child.comment].filter(Boolean).join(" – ")}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ),
+      value: <ReferenceTable references={children} files={files} />,
     },
   ];
 }
 
 /** The CPT a dissipation test belongs to (#PARENT) */
-function parentItems(file: GefFile, t: TFunction): Array<HeaderItem> {
+function parentItems(
+  file: GefFile,
+  files: Record<string, LoadedData>,
+  t: TFunction,
+): Array<HeaderItem> {
   if (file.dataType !== "GEF-DISS") {
     return [];
   }
   const { parent } = file.gef;
   const depth = file.test.penetrationLength;
   const items: Array<HeaderItem> = [];
-  if (parent?.reference) {
-    items.push({ label: t("parentCpt"), value: parent.reference });
+  if (parent) {
+    items.push({
+      label: t("parentCpt"),
+      value: <ReferenceTable references={[parent]} files={files} />,
+    });
   }
   if (depth !== null) {
     items.push({ label: t("dissipationDepth"), value: formatMetres(depth) });
@@ -521,10 +555,12 @@ function parentItems(file: GefFile, t: TFunction): Array<HeaderItem> {
 
 interface DetailedGefHeadersProps {
   file: GefFile;
+  /** Every loaded file, to find the files that this one names */
+  files: Record<string, LoadedData>;
 }
 
 /** Every GEF header, grouped by subject, as collapsible sections */
-export function DetailedGefHeaders({ file }: DetailedGefHeadersProps) {
+export function DetailedGefHeaders({ file, files }: DetailedGefHeadersProps) {
   const { t } = useTranslation();
   const locale = useLocale();
   const { gef } = file;
@@ -542,7 +578,11 @@ export function DetailedGefHeaders({ file }: DetailedGefHeadersProps) {
   const cpt = file.dataType === "GEF-CPT" ? file.gef : null;
 
   const sections: Array<HeaderSection> = [
-    { id: "parent", title: t("parentCpt"), items: parentItems(file, t) },
+    {
+      id: "parent",
+      title: t("parentCpt"),
+      items: parentItems(file, files, t),
+    },
     {
       id: "project",
       title: t("projectInformation"),
@@ -624,7 +664,9 @@ export function DetailedGefHeaders({ file }: DetailedGefHeadersProps) {
       id: "child",
       title: t("childGefFiles"),
       items:
-        file.dataType === "GEF-DISS" ? [] : childItems(file.gef.children, t),
+        file.dataType === "GEF-DISS"
+          ? []
+          : childItems(file.gef.children, files, t),
     },
     {
       id: "metadata",

@@ -16,7 +16,7 @@ import {
   getSurfaceLevel,
   getVerticalDatum,
 } from "~/types/bro-data";
-import type { GefFile } from "~/types/gef";
+import { GEF_TYPE_LABELS, type GefFile } from "~/types/gef";
 import { formatDate } from "~/util/format-date";
 import { gefToCsv } from "~/util/gef-csv";
 import { CsvDownloadButton } from "~/components/csv-download-button";
@@ -35,11 +35,7 @@ export function CompactGefHeader({ filename, file }: CompactGefHeaderProps) {
   const { t } = useTranslation();
   const { gef } = file;
 
-  const dataType = {
-    "GEF-CPT": t("gefConePenetrationTest"),
-    "GEF-BORE": t("gefBorehole"),
-    "GEF-DISS": t("gefDissipationTest"),
-  }[file.dataType];
+  const dataType = t(GEF_TYPE_LABELS[file.dataType]);
 
   return (
     <CompactHeaderWrapper

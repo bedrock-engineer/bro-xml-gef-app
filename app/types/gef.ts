@@ -42,6 +42,13 @@ interface GefDissFile {
 
 export type GefFile = GefCPTFile | GefBoreFile | GefDissFile;
 
+/** The translation keys of the names of the GEF file types */
+export const GEF_TYPE_LABELS = {
+  "GEF-CPT": "gefConePenetrationTest",
+  "GEF-BORE": "gefBorehole",
+  "GEF-DISS": "gefDissipationTest",
+} as const satisfies Record<GefFile["dataType"], string>;
+
 /**
  * The gef-parser row keys that are also BRO CPT measurement fields. Quantities
  * without a BRO counterpart (derived values such as unit weight or vertical
@@ -307,6 +314,41 @@ export function findLinkedDissipationTests(
     loaded,
     missing: children.filter((child) => !matchedChildren.has(child)),
   };
+}
+
+export interface ReferencedFile {
+  filename: string;
+  file: GefFile;
+  /** Found by its test ID, so the reference is not its file name */
+  byTestId: boolean;
+}
+
+/**
+ * The loaded GEF file that a #CHILD or #PARENT reference names, by its file
+ * name or else its test ID
+ */
+export function findReferencedFile(
+  reference: string,
+  files: Record<string, LoadedData>,
+): ReferencedFile | undefined {
+  const key = referenceKey(reference);
+  const gefFiles = Object.entries(files).flatMap(([filename, file]) =>
+    isGefData(file) ? [{ filename, file }] : [],
+  );
+  const byName = gefFiles.find(
+    ({ filename }) => referenceKey(filename) === key,
+  );
+  if (byName) {
+    return { ...byName, byTestId: false };
+  }
+  const byTestId = gefFiles.find(
+    ({ file }) => file.gef.testId && referenceKey(file.gef.testId) === key,
+  );
+  return byTestId && { ...byTestId, byTestId: true };
+}
+
+function isGefData(file: LoadedData): file is GefFile {
+  return "dataType" in file && Object.hasOwn(GEF_TYPE_LABELS, file.dataType);
 }
 
 function isGefDissFile(file: LoadedData): file is GefDissFile {
