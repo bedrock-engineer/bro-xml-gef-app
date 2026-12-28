@@ -5,8 +5,8 @@ import {
   getLayerAttributes,
   LAYER_ATTRIBUTE_KEYS,
   layerSoilName,
-  type TranslateFunction,
 } from "./bhr-gt-plot-render";
+import type { TranslateFunction } from "~/util/plot-config";
 import {
   type DepthTableCell,
   type DepthTableColumn,

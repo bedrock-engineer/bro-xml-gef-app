@@ -10,17 +10,9 @@ import {
   bhrgLithology,
   buildSoilBands,
   collectSoilLegend,
-  injectHatchPatterns,
-  type SoilBand,
 } from "~/util/bro-lithology";
-import {
-  PLOT_MARGINS,
-  createWatermarkMark,
-  depthYAxis,
-  filterLayersByPixelHeight,
-  hiddenXAxisConfig,
-  type TranslateFunction,
-} from "~/util/plot-config";
+import { PLOT_MARGINS, type TranslateFunction } from "~/util/plot-config";
+import { buildBoreLogPlot, layerMidDepth } from "~/components/bore-log-plot";
 import { Card, CardTitle } from "~/components/card";
 import { PlotDownloadButtons } from "~/components/plot-download-buttons";
 import { PlotFigure } from "~/components/plot-figure";
@@ -34,6 +26,10 @@ const soilNameOf = (layer: BHRGBoreLayer): string =>
 const isAnthropogenic = (layer: BHRGBoreLayer): boolean =>
   layer.anthropogenic === "ja";
 const isRooted = (layer: BHRGBoreLayer): boolean => layer.rooted === "ja";
+
+/** Indicators sit level with the middle of their layer */
+const indicatorY = (layer: BHRGBoreLayer) =>
+  layerMidDepth({ top: layer.upperBoundary, bottom: layer.lowerBoundary });
 
 interface BHRGPlotProps {
   data: BHRGData;
@@ -57,83 +53,27 @@ export function BHRGPlot({
   const [minDepth, maxDepth] = depthRange;
 
   function render() {
-    if (layers.length === 0) {
-      return null;
-    }
-
-    const plotHeight = height - PLOT_MARGINS.top - PLOT_MARGINS.bottom - 20;
-
-    // Filter layers that are tall enough in pixels to show labels
-    const layersWithLabels = filterLayersByPixelHeight(
-      layers,
-      plotHeight,
-      minDepth,
-      maxDepth,
-    );
-
-    // Split each layer into proportional soil-composition bands (main soil +
-    // admixtures), coloured by soil type with a hatch overlay per band — the
-    // same scheme as the BHR-GT bore plot.
-    const soilBands = buildSoilBands(
-      layers.map((layer) => bhrgLithology(layer)),
-    );
-    const hatchedBands = soilBands.filter((b) => b.hatchId);
-
-    const plot = Plot.plot({
-      style: {
-        overflow: "visible",
-        backgroundColor: "white",
-      },
+    return buildBoreLogPlot({
+      layers: layers.map((layer) => ({
+        top: layer.upperBoundary,
+        bottom: layer.lowerBoundary,
+        label: soilNameOf(layer),
+        title: formatBHRGLayerTitle(layer, t as TranslateFunction),
+      })),
+      bands: buildSoilBands(layers.map((layer) => bhrgLithology(layer))),
+      depthRange: [minDepth, maxDepth],
       width,
       height,
-      marginLeft: PLOT_MARGINS.left,
       marginRight: PLOT_MARGINS.right,
-      marginBottom: PLOT_MARGINS.bottom,
-      // Pass fill values verbatim (hex colours and url(#pattern) refs)
-      color: { type: "identity" },
-      x: hiddenXAxisConfig,
-      y: {
-        ...depthYAxis(t as TranslateFunction),
-        domain: [minDepth, maxDepth],
-      },
+      marginTop: 20,
+      axisLabel: `${t("depth")} (m)`,
       marks: [
-        // Soil composition bands
-        Plot.rect(soilBands, {
-          x1: "x1",
-          x2: "x2",
-          y1: "y1",
-          y2: "y2",
-          fill: "color",
-          stroke: "white",
-          strokeWidth: 0.5,
-        }),
-        // Hatch overlay per band (second visual channel beyond colour)
-        Plot.rect(hatchedBands, {
-          x1: "x1",
-          x2: "x2",
-          y1: "y1",
-          y2: "y2",
-          fill: (d: SoilBand) => `url(#${d.hatchId})`,
-          stroke: null,
-        }),
-        // Transparent full-width overlay carrying the per-layer tooltip
-        Plot.rect(layers, {
-          x1: 0,
-          x2: 1,
-          y1: "upperBoundary",
-          y2: "lowerBoundary",
-          fill: "transparent",
-          title: (layer: BHRGBoreLayer) =>
-            formatBHRGLayerTitle(layer, t as TranslateFunction),
-          tip: true,
-        }),
-        // Anthropogenic indicator (hatching pattern simulation with dots)
+        // Anthropogenic indicator
         Plot.dot(
           layers.filter((layer) => isAnthropogenic(layer)),
           {
             x: 1.2,
-            y: (d: BHRGBoreLayer) =>
-              d.upperBoundary + (d.lowerBoundary - d.upperBoundary) / 2,
+            y: indicatorY,
             fill: "#a0522d",
             r: 4,
             symbol: "square",
@@ -148,8 +88,7 @@ export function BHRGPlot({
           layers.filter((layer) => isRooted(layer)),
           {
             x: 1.1,
-            y: (d: BHRGBoreLayer) =>
-              d.upperBoundary + (d.lowerBoundary - d.upperBoundary) / 2,
+            y: indicatorY,
             fill: "#228b22",
             r: 3,
             title: () => t("rooted"),
@@ -157,37 +96,9 @@ export function BHRGPlot({
             tip: true,
           },
         ),
-        // NEN5104 soil-name labels for layers tall enough in pixels. A white
-        // halo (paint-order: stroke) plus wrapping keeps names legible over
-        // the narrow, dark soil bands, matching the BHR-GT plot.
-        Plot.text(layersWithLabels, {
-          x: 0.5,
-          y: (d: BHRGBoreLayer) =>
-            d.upperBoundary + (d.lowerBoundary - d.upperBoundary) / 2,
-          text: soilNameOf,
-          fill: "black",
-          stroke: "white",
-          strokeWidth: 2,
-          paintOrder: "stroke",
-          fontSize: 9,
-          textAnchor: "middle",
-          lineWidth: 8,
-          lineHeight: 1,
-        }),
-        Plot.frame(),
-        createWatermarkMark(t("chartWatermark")),
       ],
+      t: t as TranslateFunction,
     });
-
-    // Inject the hatch <pattern> defs the bands reference via url(#…).
-    const svg = (
-      plot.tagName.toLowerCase() === "svg" ? plot : plot.querySelector("svg")
-    ) as SVGElement | null;
-    if (svg) {
-      injectHatchPatterns(svg);
-    }
-
-    return plot;
   }
 
   const hasAnthropogenic = layers.some((layer) => isAnthropogenic(layer));
