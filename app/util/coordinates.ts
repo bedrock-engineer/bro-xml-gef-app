@@ -57,23 +57,25 @@ export function toWgs84(location: Location): WGS84Coords | null {
   try {
     const code = normalizeEpsg(location.epsg);
 
-    if (code === "4326") {
-      // Already WGS84
-      return { lat: location.x, lon: location.y };
-    }
-
-    if (code === "4258") {
-      // ETRS89 - practically identical to WGS84
-      return { lat: location.x, lon: location.y };
+    if (code === "4326" || code === "4258") {
+      // WGS84, or ETRS89 which is practically identical
+      return finiteOrNull(location.x, location.y);
     }
 
     const sourceProj = `EPSG:${code}`;
     const [lon, lat] = proj4(sourceProj, "EPSG:4326", [location.x, location.y]);
 
-    return { lat, lon };
+    return finiteOrNull(lat, lon);
   } catch {
     return null;
   }
+}
+
+// proj4 yields NaN rather than throwing for unparseable input, and NaN
+// slips through range checks (every comparison is false), so reject it
+// here before it reaches MapLibre, which throws on NaN LngLats.
+function finiteOrNull(lat: number, lon: number): WGS84Coords | null {
+  return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
 }
 
 /**
