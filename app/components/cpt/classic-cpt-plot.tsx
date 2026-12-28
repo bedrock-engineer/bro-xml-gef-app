@@ -1,6 +1,6 @@
 import { max as d3Max, extent as d3Extent } from "d3-array";
 import { scaleLinear, type ScaleLinear } from "d3-scale";
-import { line as d3Line } from "d3-shape";
+import { curveLinear, curveStepBefore, line as d3Line } from "d3-shape";
 import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { CPTMeasurement } from "~/types/bro-data";
@@ -26,6 +26,15 @@ interface ClassicParameterStyle {
   dash?: string;
   /** Mirrored (reversed) x-scale, drawn along the top. */
   mirror: boolean;
+  /** Fraction of the frame width the domain max spans; default ½, keeping
+   *  each curve in roughly one half of the frame. */
+  span?: number;
+  /** Lower bound on the domain max, so a near-constant curve is not blown up
+   *  to fill its whole span. */
+  minDomainMax?: number;
+  /** Values are quantised (e.g. whole degrees): draw them as steps held until
+   *  the next sample instead of diagonals between samples. */
+  stepped?: boolean;
 }
 
 /** Parameters drawn, in stacking order, with their conventional styling. */
@@ -40,6 +49,12 @@ const CLASSIC_PARAMS: Array<
     color: "#9333ea",
     dash: "5 3",
     mirror: true,
+    // Inclination is logged in whole degrees and usually stays within a few,
+    // so stretched over half the frame each 1° flicker became a wide zigzag.
+    // A narrow strip with a 5° floor keeps it a quiet trend line.
+    span: 1 / 4,
+    minDomainMax: 5,
+    stepped: true,
   },
 ];
 
@@ -114,13 +129,16 @@ export function ClassicCptPlot({
     }
 
     const side = parameter.mirror ? top : bottom;
-    // Domain [0, 2·max] keeps each curve in roughly one half of the frame;
-    // with a resolved domain its max replaces the data max.
-    const domainMax = domainFor?.(column)?.[1] ?? maxValue;
+    // Domain [0, max / span] puts the max at `span` of the frame width; with
+    // a resolved domain its max replaces the data max.
+    const domainMax = Math.max(
+      domainFor?.(column)?.[1] ?? maxValue,
+      parameter.minDomainMax ?? 0,
+    );
     side.push({
       column,
       style: parameter,
-      scale: scaleLinear().domain([0, domainMax * 2]),
+      scale: scaleLinear().domain([0, domainMax / (parameter.span ?? 1 / 2)]),
       row: side.length,
     });
   }
@@ -279,7 +297,8 @@ export function ClassicCptPlot({
             const path = d3Line<CPTChartRow>()
               .defined((d) => d[p.column.key] != null && d[yKey] != null)
               .x((d) => p.scale(Number(d[p.column.key])))
-              .y((d) => yScale(Number(d[yKey])))(data);
+              .y((d) => yScale(Number(d[yKey])))
+              .curve(p.style.stepped ? curveStepBefore : curveLinear)(data);
 
             if (!path) {
               return null;

@@ -5,8 +5,10 @@ import { useTranslation } from "react-i18next";
 import { createWatermarkMark } from "~/util/plot-config";
 import { Card, CardTitle } from "~/components/card";
 import { PlotFigure } from "~/components/plot-figure";
+import { CsvDownloadButton } from "~/components/csv-download-button";
 import { SegmentedControl } from "~/components/segmented-control";
 import type { DissipationRow, DissipationTest } from "~/types/bro-data";
+import { dissipationTestToCsv } from "~/util/bro-csv";
 
 type TimeScale = "linear" | "log" | "sqrt";
 
@@ -56,26 +58,31 @@ export function DissipationTestPlots({
       {note && <p className="text-sm text-gray-11 mbe-4">{note}</p>}
       <div className="space-y-8">
         {tests.map((test, index) => {
+          const filename = `${baseFilename}-dissipation-${test.penetrationLength ?? "unknown"}m`;
           return (
             <div key={index}>
-              <h4 className="text-sm font-medium text-gray-12 mbe-2">
-                {t("dissipationTestAtDepth", {
-                  depth: test.penetrationLength ?? "?",
-                })}
-                {test.phenomenonTime && (
-                  <span className="text-gray-11 ms-2">
-                    (
-                    {new Date(
-                      test.phenomenonTime.timePosition,
-                    ).toLocaleDateString()}
-                    )
-                  </span>
-                )}
-              </h4>
-              <DissipationPlot
-                test={test}
-                filename={`${baseFilename}-dissipation-${test.penetrationLength ?? "unknown"}m`}
-              />
+              <div className="flex flex-wrap items-center justify-between gap-2 mbe-2">
+                <h4 className="text-sm font-medium text-gray-12">
+                  {t("dissipationTestAtDepth", {
+                    depth: test.penetrationLength ?? "?",
+                  })}
+                  {test.phenomenonTime && (
+                    <span className="text-gray-11 ms-2">
+                      (
+                      {new Date(
+                        test.phenomenonTime.timePosition,
+                      ).toLocaleDateString()}
+                      )
+                    </span>
+                  )}
+                </h4>
+                <CsvDownloadButton
+                  filename={filename}
+                  fileType="DISS"
+                  getCsv={() => dissipationTestToCsv(test)}
+                />
+              </div>
+              <DissipationPlot test={test} filename={filename} />
             </div>
           );
         })}

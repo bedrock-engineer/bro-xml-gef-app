@@ -8,6 +8,7 @@ import {
   type BHRGData,
   type BHRGTData,
   type CPTData,
+  type DissipationTest,
   type GLDData,
   getMeasurements,
 } from "~/types/bro-data";
@@ -64,6 +65,14 @@ export function broToCsv(data: CsvBROData): string {
       );
     }
   }
+}
+
+/**
+ * A dissipation test as CSV, one row per reading, from BRO XML or GEF alike
+ */
+export function dissipationTestToCsv(test: DissipationTest): string {
+  const units = CPT_UNITS.conePenetrometerSurvey.dissipationTest.disResult;
+  return csvFormat(test.disResult.map((row) => flattenRow(row, units)));
 }
 
 /**
