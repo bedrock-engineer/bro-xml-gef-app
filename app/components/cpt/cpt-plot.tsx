@@ -83,6 +83,11 @@ export function CptPlots({
     initialYAxis.key,
   );
   const [showClassic, setShowClassic] = useState(false);
+  // Separate from `selectedAxes`: the classic chart draws all its parameters
+  // by default, and switching views shouldn't lose either selection.
+  const [selectedClassicAxes, setSelectedClassicAxes] = useState<
+    Array<keyof CPTChartRow>
+  >([...CLASSIC_KEYS]);
   // Sticky so the next CPT is drawn on the same scales, for comparison.
   const [rangeMode, setRangeMode] = useStickyState<RangeMode>(
     RANGE_MODE_STORAGE_KEY,
@@ -138,9 +143,13 @@ export function CptPlots({
     }));
   }
 
-  const rangeColumns = showClassic
+  const columnOptions = showClassic
     ? xAxisOptions.filter((col) => CLASSIC_KEYS.includes(col.key))
-    : xAxisOptions.filter((col) => selectedAxes.includes(col.key));
+    : xAxisOptions;
+  const checkedColumns = showClassic ? selectedClassicAxes : selectedAxes;
+  const rangeColumns = columnOptions.filter((col) =>
+    checkedColumns.includes(col.key),
+  );
 
   return (
     <Card>
@@ -228,23 +237,26 @@ export function CptPlots({
         )}
 
         <CheckboxGroup
-          value={selectedAxes}
+          value={checkedColumns}
           onChange={(v) => {
             analytics.capture("chart_option_changed", {
               chart: "cpt",
-              option: "columns",
+              option: showClassic ? "classic_columns" : "columns",
               value: v,
             });
-            setSelectedAxes(v as Array<keyof CPTChartRow>);
+            const keys = v as Array<keyof CPTChartRow>;
+            if (showClassic) {
+              setSelectedClassicAxes(keys);
+            } else {
+              setSelectedAxes(keys);
+            }
           }}
-          isDisabled={showClassic}
-          className="data-disabled:opacity-50"
         >
           <Label className="block text-sm font-medium text-gray-12 mbe-2">
             {t("columns")}
           </Label>
           <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {xAxisOptions.map((x) => (
+            {columnOptions.map((x) => (
               <CheckboxField key={x.key} value={x.key}>
                 <CheckboxButton className="flex items-center gap-2 group data-disabled:cursor-not-allowed">
                   <div className="size-4 border-2 border-gray-6 rounded-sm flex items-center justify-center group-data-selected:bg-green-9 group-data-selected:border-green-9 group-data-hovered:border-gray-8 group-data-selected:group-data-hovered:bg-green-10 group-data-pressed:scale-95 transition-colors motion-safe:transition-[color,background-color,border-color,scale]">
@@ -321,7 +333,7 @@ export function CptPlots({
           <ClassicCptPlot
             data={data}
             yAxis={currentYAxis}
-            availableChartColumns={xAxisOptions}
+            availableChartColumns={rangeColumns}
             height={height}
             baseFilename={baseFilename}
             domainFor={rangeMode === "auto" ? undefined : domainFor}
