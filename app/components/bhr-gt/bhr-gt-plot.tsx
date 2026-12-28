@@ -1,11 +1,15 @@
 import { analytics } from "~/util/analytics";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { SegmentedControl } from "~/components/segmented-control";
 import type { BHRGT } from "@bedrock-engineer/bro-xml-parser";
 import type { BHRGTData } from "~/types/bro-data";
 import { getLayers } from "~/types/bro-data";
 import { LogSelector, useLogSelection } from "~/components/bore-log";
+import {
+  BoreLogToolbar,
+  PlotBesideTable,
+  useBoreLogOptions,
+} from "~/components/bore-log-layout";
 import {
   LAB_TEST_CATEGORIES,
   getLabTestCategories,
@@ -13,19 +17,13 @@ import {
 import { Card, CardTitle } from "~/components/card";
 import { Legend, LegendItem } from "~/components/legend-item";
 import { BhrgtDetailsTable } from "./bhr-gt-details-table";
-import {
-  DETAILS_HEADER_HEIGHT,
-  type DetailsTableLayout,
-} from "~/components/depth-table";
 import { PlotDownloadButtons } from "~/components/plot-download-buttons";
-import { PlotFigure } from "~/components/plot-figure";
 import {
   buildBhrgtPlot,
   CATEGORY_ORDER,
   type SampleLine,
-  type TranslateFunction,
 } from "./bhr-gt-plot-render";
-
+import type { TranslateFunction } from "~/util/plot-config";
 import { SoilLegend } from "~/components/soil-legend";
 import { bhrgtLithology, collectSoilLegend } from "~/util/bro-lithology";
 
@@ -51,10 +49,8 @@ export function BHRGTPlot({
   surfaceNap,
 }: BhrgtPlotProps) {
   const { t } = useTranslation();
-  const [napMode, setNapMode] = useState(false);
-  const [tableLayout, setTableLayout] = useState<DetailsTableLayout | "hidden">(
-    "scaled",
-  );
+  const options = useBoreLogOptions(surfaceNap);
+  const { napSurface, tableLayout } = options;
   const { logs, activeLogIndex, setLogIndex, depthRange } =
     useLogSelection(data);
   const layers = getLayers(data, activeLogIndex);
@@ -88,8 +84,7 @@ export function BHRGTPlot({
       sampleLines,
       depthRange: [minDepth, maxDepth],
       groundwaterLevel,
-      surfaceNap,
-      napMode,
+      napSurface,
       width,
       height,
       t: t as TranslateFunction,
@@ -98,8 +93,6 @@ export function BHRGTPlot({
     return plot;
   }
 
-  const canShowNap = surfaceNap != null;
-
   // Legend entries reflect only the soils actually present in this borehole.
   const legendSoils = collectSoilLegend(
     layers.map((layer) => bhrgtLithology(layer)),
@@ -107,49 +100,11 @@ export function BHRGTPlot({
 
   return (
     <Card>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <CardTitle>{t("boreLog")}</CardTitle>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {canShowNap && (
-            <SegmentedControl
-              aria-label={t("verticalReference")}
-              label={t("depth")}
-              value={napMode ? "nap" : "mv"}
-              onChange={(reference) => {
-                analytics.capture("chart_option_changed", {
-                  chart: "bhr_gt",
-                  option: "vertical_reference",
-                  value: reference,
-                });
-                setNapMode(reference === "nap");
-              }}
-              options={[
-                { value: "mv", label: "m -mv" },
-                { value: "nap", label: "m NAP" },
-              ]}
-            />
-          )}
-
-          <SegmentedControl
-            aria-label={t("tableLayout")}
-            label={t("detailsTable")}
-            value={tableLayout}
-            onChange={(layout) => {
-              analytics.capture("chart_option_changed", {
-                chart: "bhr_gt",
-                option: "table_layout",
-                value: layout,
-              });
-              setTableLayout(layout);
-            }}
-            options={[
-              { value: "scaled", label: t("tableLayoutScaled") },
-              { value: "rows", label: t("tableLayoutRows") },
-              { value: "hidden", label: t("tableLayoutHidden") },
-            ]}
-          />
-        </div>
-      </div>
+      <BoreLogToolbar
+        title={<CardTitle>{t("boreLog")}</CardTitle>}
+        options={options}
+        chart="bhr_gt"
+      />
 
       <LogSelector
         logs={logs}
@@ -164,52 +119,34 @@ export function BHRGTPlot({
         }}
       />
 
-      {/* No wrapping: the table reads the chart's depths, so it must stay
-          beside it. */}
-      <div className="flex items-start justify-center gap-2">
-        {/* Spacer matches the table's header band so the chart's flush plot
-            frame lines up with the table body on the same depths. */}
-        <div className="flex shrink-0 flex-col">
-          <div
-            className="flex items-end px-1 pbe-0.5 text-[10px] font-semibold text-gray-11"
-            style={{ height: DETAILS_HEADER_HEIGHT }}
-          >
-            {napMode ? "m NAP" : "m -mv"}
-          </div>
-
-          <PlotFigure
-            render={render}
-            deps={[
-              layers,
-              width,
-              height,
-              t,
-              sampleLines,
-              minDepth,
-              maxDepth,
-              groundwaterLevel,
-              surfaceNap,
-              napMode,
-            ]}
-            containerRef={containerRef}
-          />
-        </div>
-
-        {/* On narrow screens the table scrolls sideways within its own box
-            rather than widening the page. */}
-        {tableLayout !== "hidden" && (
-          <div className="scroll-fade-x min-w-0">
+      <PlotBesideTable
+        render={render}
+        deps={[
+          layers,
+          width,
+          height,
+          t,
+          sampleLines,
+          minDepth,
+          maxDepth,
+          groundwaterLevel,
+          napSurface,
+        ]}
+        containerRef={containerRef}
+        nap={napSurface !== null}
+        table={
+          tableLayout !== "hidden" && (
             <BhrgtDetailsTable
               layers={layers}
               height={height}
               depthRange={depthRange}
               surfaceNap={surfaceNap}
-              napMode={napMode}
+              napMode={napSurface !== null}
               layout={tableLayout}
             />
-          </div>
-        )}
-      </div>
+          )
+        }
+      />
 
       {/* Soil type legend */}
       <SoilLegend soils={legendSoils} idPrefix="boreplot-legend" />
