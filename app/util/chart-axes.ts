@@ -172,6 +172,25 @@ function withElevationNAP(cptData: AnyCPTData): Array<CPTChartRow> {
 }
 
 /**
+ * The rows ordered down the sounding, by penetration length (or depth when a
+ * file has none). Lines join points in input order, and files don't promise
+ * sorted rows. Rows without a value keep their relative order at the end.
+ */
+function sortByDepth(rows: Array<CPTChartRow>): Array<CPTChartRow> {
+  const key = rows.some((row) => row.penetrationLength != null)
+    ? "penetrationLength"
+    : "depth";
+  return rows.toSorted((a, b) => {
+    const da = a[key];
+    const db = b[key];
+    if (da == null || db == null) {
+      return (da == null ? 1 : 0) - (db == null ? 1 : 0);
+    }
+    return da - db;
+  });
+}
+
+/**
  * Detect sensible default chart axes for CPT data (BRO XML or GEF)
  *
  * Default behavior:
@@ -179,7 +198,7 @@ function withElevationNAP(cptData: AnyCPTData): Array<CPTChartRow> {
  * - X-axis: Cone resistance, fallback to corrected cone resistance or friction ratio
  */
 export function detectChartAxes(cptData: AnyCPTData, t: TFunction): ChartAxes {
-  const data = withElevationNAP(cptData);
+  const data = sortByDepth(withElevationNAP(cptData));
   const availableColumns = getAvailableColumns(
     data,
     t,
