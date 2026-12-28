@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   type LoadedData,
   getDissipationTests,
+  getGroundwaterDepth,
   getRemovedLayers,
   getSurfaceLevel,
   isBHRGData,
@@ -128,8 +129,11 @@ export const SelectedObjectPanel = memo(function SelectedObjectPanel({
 
           {getDissipationTests(file).length > 0 && (
             <DissipationTestPlots
+              // A level entered for one CPT doesn't carry over to the next
+              key={filename}
               tests={getDissipationTests(file)}
               baseFilename={baseFilename}
+              groundwaterDepth={getGroundwaterDepth(file)}
             />
           )}
 

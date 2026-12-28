@@ -108,8 +108,28 @@ export default {
       "Material removed before cone penetration testing",
     dissipationTest: "Dissipation Test",
     dissipationTests: "Dissipation Tests",
-    dissipationTestAtDepth: "Dissipation Test at {{depth}} m",
-    elapsedTimeSeconds: "Elapsed Time (s)",
+    dissipationTestAtDepth: "Dissipation Test at {{depth}}",
+    dissipationTestDepthUnknown: "Dissipation Test (depth unknown)",
+    normalisedDissipation: "Normalised Dissipation",
+    normalisedDissipationNote:
+      "Excess pore pressure as a share of its peak, from u2 where measured. Where a line crosses 50% is that test's t50.",
+    normalisedLeftOut_one:
+      "{{count}} test is left out: no depth, or too little excess pressure.",
+    normalisedLeftOut_other:
+      "{{count}} tests are left out: no depth, or too little excess pressure.",
+    normalisedNeedsGroundwater:
+      "Enter a groundwater level to compare the tests normalised.",
+    normalisedTooFew:
+      "Fewer than two tests have enough excess pressure to compare normalised.",
+    groundwaterDepthBelowSurface: "Groundwater level (m below surface)",
+    groundwaterFromFile: "From the file",
+    groundwaterEntered: "Entered by you; clear it to use the file's",
+    groundwaterNotInFile:
+      "Not in the file. Enter one to show the hydrostatic pressure u0.",
+    dissipationStartHidden:
+      "The log scale can't show the reading at t = {{time}} s: {{values}}.",
+    elapsedTimeIn: "Elapsed Time ({{unit}})",
+    dissipationNoReadings: "This test has no readings with an elapsed time.",
     timeScale: "Time scale",
     scaleLinear: "Linear",
     scaleLog: "Log",

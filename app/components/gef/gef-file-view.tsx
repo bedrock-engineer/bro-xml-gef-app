@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { DissipationTestPlots } from "~/components/cpt/dissipation-test-plot";
 import {
   type LoadedData,
+  getGroundwaterDepth,
   getSurfaceLevel,
   getVerticalDatum,
 } from "~/types/bro-data";
@@ -53,8 +54,11 @@ export default function GefFileView({
             (linkedTests.loaded.length > 0 ||
               linkedTests.missing.length > 0) && (
               <DissipationTestPlots
+                // A level entered for one CPT doesn't carry over to the next
+                key={filename}
                 tests={linkedTests.loaded}
                 baseFilename={baseFilename}
+                groundwaterDepth={getGroundwaterDepth(file)}
                 note={
                   linkedTests.missing.length > 0 &&
                   t("dissipationTestsNotLoaded", {
@@ -93,7 +97,12 @@ export default function GefFileView({
       )}
 
       {file.dataType === "GEF-DISS" && (
-        <DissipationTestPlots tests={[file.test]} baseFilename={baseFilename} />
+        <DissipationTestPlots
+          key={filename}
+          tests={[file.test]}
+          baseFilename={baseFilename}
+          groundwaterDepth={getGroundwaterDepth(file)}
+        />
       )}
 
       <DetailedGefHeaders file={file} files={files} />

@@ -108,8 +108,29 @@ export default {
     preExcavationDescription: "Materiaal verwijderd vóór het sonderen",
     dissipationTest: "Dissipatieproef",
     dissipationTests: "Dissipatieproeven",
-    dissipationTestAtDepth: "Dissipatieproef op {{depth}} m",
-    elapsedTimeSeconds: "Verstreken tijd (s)",
+    dissipationTestAtDepth: "Dissipatieproef op {{depth}}",
+    dissipationTestDepthUnknown: "Dissipatieproef (diepte onbekend)",
+    normalisedDissipation: "Genormaliseerde dissipatie",
+    normalisedDissipationNote:
+      "Wateroverspanning als deel van de piek, uit u2 waar gemeten. Waar een lijn 50% kruist, ligt de t50 van die proef.",
+    normalisedLeftOut_one:
+      "{{count}} proef is weggelaten: geen diepte, of te weinig wateroverspanning.",
+    normalisedLeftOut_other:
+      "{{count}} proeven zijn weggelaten: geen diepte, of te weinig wateroverspanning.",
+    normalisedNeedsGroundwater:
+      "Vul een grondwaterstand in om de proeven genormaliseerd te vergelijken.",
+    normalisedTooFew:
+      "Minder dan twee proeven hebben genoeg wateroverspanning om genormaliseerd te vergelijken.",
+    groundwaterDepthBelowSurface: "Grondwaterstand (m onder maaiveld)",
+    groundwaterFromFile: "Uit het bestand",
+    groundwaterEntered: "Door u ingevuld; maak leeg voor die uit het bestand",
+    groundwaterNotInFile:
+      "Niet in het bestand. Vul er een in om de hydrostatische waterspanning u0 te tonen.",
+    dissipationStartHidden:
+      "De logschaal kan de meting op t = {{time}} s niet tonen: {{values}}.",
+    elapsedTimeIn: "Verstreken tijd ({{unit}})",
+    dissipationNoReadings:
+      "Deze proef heeft geen metingen met een verstreken tijd.",
     timeScale: "Tijdschaal",
     scaleLinear: "Lineair",
     scaleLog: "Log",

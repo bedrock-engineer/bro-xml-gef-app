@@ -228,6 +228,26 @@ export function getVerticalDatum(data: LoadedData): string | null {
   return null;
 }
 
+/**
+ * Groundwater level of a CPT or dissipation test, as a depth below the surface
+ * in metres (negative above it). BRO gives it as a depth, the way the BHR-GT
+ * views read it; a GEF file gives it against the height datum (#MEASUREMENTVAR
+ * 14), so it needs the surface level to become a depth.
+ */
+export function getGroundwaterDepth(data: LoadedData): number | null {
+  if (isCPTData(data)) {
+    return data.additionalInvestigation?.groundwaterLevel ?? null;
+  }
+  if (!isGefFile(data) || data.dataType === "GEF-BORE") {
+    return null;
+  }
+  const level = data.gef.measurements.groundwaterLevel;
+  const surface = getSurfaceLevel(data);
+  return level?.unit.split(" ")[0] === "m" && surface !== null
+    ? surface - level.value
+    : null;
+}
+
 /** A CPT from either source: BRO XML or a GEF file */
 export type AnyCPTData = CPTData | GefCPTFile;
 
