@@ -71,7 +71,7 @@ export function SiteFooter() {
               <h2>{t("explore")}</h2>
               <ul className="space-y-1">
                 <li>
-                  <Link to="/info">
+                  <Link to="/info" prefetch="intent">
                     <InfoIcon size={14} aria-hidden="true" /> {t("info")}
                   </Link>
                 </li>

@@ -51,6 +51,7 @@ export function SiteHeader({ isHome = false }: SiteHeaderProps) {
           ) : (
             <Link
               to="/"
+              prefetch="intent"
               className="truncate text-gray-11 transition-colors hover:text-green-11"
             >
               {appTitle}
@@ -62,7 +63,7 @@ export function SiteHeader({ isHome = false }: SiteHeaderProps) {
           aria-label={t("siteNavigation")}
           className="hidden md:flex items-center gap-2"
         >
-          <NavLink to="/info" className="nav-link">
+          <NavLink to="/info" prefetch="intent" className="nav-link">
             {t("info")}
           </NavLink>
         </nav>

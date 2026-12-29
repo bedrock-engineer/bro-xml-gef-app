@@ -15,7 +15,7 @@ import { workerContext } from "~/util/worker-context";
 import { documentHeaders } from "~/util/cache";
 import { App } from "~/components/app";
 import type { Route } from "./+types/home";
-import { siteAndLocale } from "~/site/route-meta";
+import { siteAndLocale, socialMeta } from "~/site/route-meta";
 
 const objectTypeLabels: Record<BROFileType, { en: string; nl: string }> = {
   CPT: { en: "Cone penetration test (CPT)", nl: "Sondering (CPT)" },
@@ -173,55 +173,19 @@ export async function clientLoader({
 export function meta({ matches, loaderData }: Route.MetaArgs) {
   const { site, locale } = siteAndLocale(matches);
   const metadata = site.copy[locale];
-  const siteUrl = site.origin;
-  const ogImage = `${siteUrl}${site.ogImage}`;
-  const ogLocale = locale === "nl" ? "nl_NL" : "en_US";
-  const altLocale = locale === "nl" ? "en_US" : "nl_NL";
 
   const object = loaderData?.object;
   let title = metadata.title;
   let description = metadata.description;
-  let url = `${siteUrl}/`;
+  let path = "/";
   if (object && "data" in object) {
     const typeLabel = objectTypeLabels[object.data.broType][locale];
     title = `${object.broId} – ${typeLabel} | Bedrock.engineer`;
     description = `${typeLabel} ${object.broId} – ${metadata.description}`;
-    url = `${siteUrl}/${object.broId}`;
+    path = `/${object.broId}`;
   }
 
-  return [
-    { title },
-    { name: "description", content: description },
-    { name: "robots", content: "index, follow" },
-    { name: "application-name", content: metadata.siteName },
-    { tagName: "link", rel: "canonical", href: url },
-    // Language alternates
-    { tagName: "link", rel: "alternate", hrefLang: "nl", href: url },
-    { tagName: "link", rel: "alternate", hrefLang: "en", href: url },
-    { tagName: "link", rel: "alternate", hrefLang: "x-default", href: url },
-    // Open Graph
-    { property: "og:site_name", content: metadata.siteName },
-    { property: "og:url", content: url },
-    { property: "og:type", content: "website" },
-    { property: "og:title", content: title },
-    { property: "og:description", content: description },
-    { property: "og:locale", content: ogLocale },
-    { property: "og:locale:alternate", content: altLocale },
-    { property: "og:image:type", content: "image/png" },
-    { property: "og:image", content: ogImage },
-    { property: "og:image:width", content: "1200" },
-    { property: "og:image:height", content: "630" },
-    { property: "og:image:alt", content: metadata.imageAlt },
-    // Twitter
-    { name: "twitter:card", content: "summary_large_image" },
-    { property: "twitter:domain", content: new URL(siteUrl).hostname },
-    { property: "twitter:url", content: url },
-    { name: "twitter:title", content: title },
-    { name: "twitter:description", content: description },
-    { name: "twitter:creator", content: "@Mega_Jules" },
-    { name: "twitter:image", content: ogImage },
-    { name: "twitter:image:alt", content: metadata.imageAlt },
-  ];
+  return socialMeta({ site, locale, title, description, path });
 }
 
 /**

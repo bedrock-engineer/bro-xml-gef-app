@@ -255,10 +255,10 @@ export function CptPlots({
           <Label className="block text-sm font-medium text-gray-12 mbe-2">
             {t("columns")}
           </Label>
-          <div className="flex flex-wrap gap-x-4 gap-y-1">
+          <div className="flex flex-wrap gap-x-4">
             {columnOptions.map((x) => (
               <CheckboxField key={x.key} value={x.key}>
-                <CheckboxButton className="flex items-center gap-2 group data-disabled:cursor-not-allowed">
+                <CheckboxButton className="flex items-center gap-2 py-0.5 group data-disabled:cursor-not-allowed">
                   <div className="size-4 border-2 border-gray-6 rounded-sm flex items-center justify-center group-data-selected:bg-green-9 group-data-selected:border-green-9 group-data-hovered:border-gray-8 group-data-selected:group-data-hovered:bg-green-10 group-data-pressed:scale-95 transition-colors motion-safe:transition-[color,background-color,border-color,scale]">
                     <svg
                       viewBox="0 0 18 18"

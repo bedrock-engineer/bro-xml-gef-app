@@ -24,10 +24,15 @@ import {
   type SiteConfig,
   siteIdForHost,
   SITES,
+  THEME_COLOR,
 } from "~/site/site-config";
 import { useNonce } from "~/util/nonce";
 import type { Route } from "./+types/root";
 import "./app.css";
+// Body text and headings, so the first paint doesn't wait for the CSS to
+// discover them
+import plexSans400 from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2?url";
+import plexCondensed400 from "@fontsource/ibm-plex-sans-condensed/files/ibm-plex-sans-condensed-latin-400-normal.woff2?url";
 
 export const middleware = [posthogMiddleware, i18nextMiddleware];
 
@@ -42,7 +47,15 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 }
 
 export const links: Route.LinksFunction = () => {
+  const fontPreload = {
+    rel: "preload",
+    as: "font",
+    type: "font/woff2",
+    crossOrigin: "anonymous",
+  } as const;
   return [
+    { ...fontPreload, href: plexSans400 },
+    { ...fontPreload, href: plexCondensed400 },
     { rel: "icon", href: "/favicon.ico", sizes: "32x32" },
     { rel: "icon", href: "/favicon-512x512.png", sizes: "512x512" },
     { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
@@ -76,7 +89,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta name="author" content="Jules Blom @ Bedrock.engineer" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="format-detection" content="telephone=no" />
-        <meta name="theme-color" content="#627e5d" />
+        <meta name="theme-color" content={THEME_COLOR} />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta
           name="apple-mobile-web-app-status-bar-style"

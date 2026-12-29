@@ -5,6 +5,11 @@
  * files, which map layers start visible, and analytics and SEO identity.
  */
 
+/** Browser chrome colour: --green-9, as hex for the meta tag and manifest */
+export const THEME_COLOR = "#627e5d";
+/** --color-background as hex, for the installed app's splash screen */
+export const BACKGROUND_COLOR = "#fcfefb";
+
 export type SiteId = "bro" | "gef";
 export type Locale = "nl" | "en";
 

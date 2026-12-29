@@ -134,11 +134,20 @@
     height: 100%;
   }
 
+  /* Also on html, so overscroll past the page edges isn't white */
+  html {
+    background-color: var(--color-background);
+  }
+
   body {
     background-color: var(--color-background);
     color: var(--color-text);
     /* Never fake bold or italic; the weights used are loaded above */
     font-synthesis: none;
+    /* Greyscale antialiasing on macOS; subpixel rendering looks heavy on
+       light backgrounds */
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   /* One focus ring for everything, in the Bedrock focus teal */
@@ -181,6 +190,8 @@
 :root {
   /* Stop iOS from inflating text in landscape */
   -webkit-text-size-adjust: 100%;
+  /* No grey flash on tap; controls show their own pressed states */
+  -webkit-tap-highlight-color: transparent;
   /* Break a word that cannot fit (URLs, procedure codes) instead of
      letting it run out of its box */
   overflow-wrap: break-word;
@@ -193,11 +204,22 @@ h4 {
   text-wrap: balance;
 }
 
+::selection {
+  background-color: var(--green-5);
+}
+
 button,
 a,
 [role="button"] {
   /* No double-tap zoom on controls, so taps register without delay */
   touch-action: manipulation;
+}
+
+/* A double click or long press on a button shouldn't select its label.
+   Links stay selectable, so their text can be copied. */
+button,
+[role="button"] {
+  user-select: none;
 }
 
 /* Inputs under 16px make iOS Safari zoom the page on focus, and it does not
@@ -274,6 +296,8 @@ a,
     inset-block-start: 0;
     inset-inline: 0;
     height: env(safe-area-inset-top);
+    /* Decorative; taps go through to the header beneath */
+    pointer-events: none;
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     mask: linear-gradient(
@@ -598,8 +622,6 @@ a,
   }
 
   &[data-selected] {
-    font-weight: var(--font-medium);
-
     &::before {
       content: "✓";
       font-size: 0.75em;
@@ -699,11 +721,11 @@ a,
       background-color: var(--gray-4);
     }
 
+    /* Colour and pill only: a heavier weight would widen the link */
     &[aria-current="page"],
     &[aria-pressed="true"] {
       color: var(--color-primary-text);
       background-color: var(--color-surface-overlay);
-      font-weight: var(--font-medium);
     }
   }
 
@@ -730,6 +752,10 @@ a,
       &:active {
         color: var(--color-footer-text);
       }
+    }
+
+    & ::selection {
+      background-color: var(--green-11);
     }
 
     & h2 {

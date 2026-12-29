@@ -1,5 +1,10 @@
 import { getLocale } from "~/middleware/i18next";
-import { siteIdForHost, SITES } from "~/site/site-config";
+import {
+  BACKGROUND_COLOR,
+  siteIdForHost,
+  SITES,
+  THEME_COLOR,
+} from "~/site/site-config";
 import type { Route } from "./+types/manifest";
 
 /**
@@ -18,8 +23,8 @@ export function loader({ request, context }: Route.LoaderArgs) {
     description: copy.description,
     start_url: "/",
     display: "standalone",
-    background_color: "#ffffff",
-    theme_color: "#5d7a5a",
+    background_color: BACKGROUND_COLOR,
+    theme_color: THEME_COLOR,
     lang: locale === "nl" ? "nl-NL" : "en-US",
     categories: ["utilities", "productivity", "business"],
     icons: [

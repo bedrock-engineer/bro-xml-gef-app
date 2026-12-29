@@ -238,7 +238,12 @@ export function FileTable({
             <Row id={row.id} className="file-table-row">
               <Cell className="file-table-cell">{row.filename}</Cell>
 
-              <Cell className="file-table-cell">{row.reportDate ?? "-"}</Cell>
+              <Cell
+                className="file-table-cell"
+                style={{ fontVariantNumeric: "tabular-nums" }}
+              >
+                {row.reportDate ?? "-"}
+              </Cell>
 
               <Cell className="file-table-cell">
                 <div className="flex items-center gap-1">

@@ -2,7 +2,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Route } from "./+types/info";
 import { PageShell } from "~/components/page-shell";
-import { siteAndLocale } from "~/site/route-meta";
+import { siteAndLocale, socialMeta } from "~/site/route-meta";
+import { documentHeaders } from "~/util/cache";
 import { useLocale, useSite } from "~/site/use-site";
 
 export const meta: Route.MetaFunction = ({ matches }) => {
@@ -14,8 +15,12 @@ export const meta: Route.MetaFunction = ({ matches }) => {
       ? "Informatie over de " + siteName
       : "Information about the " + siteName;
 
-  return [{ title }, { name: "description", content: description }];
+  return socialMeta({ site, locale, title, description, path: "/info" });
 };
+
+export function headers() {
+  return documentHeaders();
+}
 
 export default function InfoPage() {
   const { t } = useTranslation();
@@ -33,7 +38,7 @@ export default function InfoPage() {
           </p>
 
           <div className="mbs-(--space-m) flex flex-wrap gap-3">
-            <Link to="/" className="cta-button">
+            <Link to="/" prefetch="intent" className="cta-button">
               {t("backToViewer")}
             </Link>
           </div>

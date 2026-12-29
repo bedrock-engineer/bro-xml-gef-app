@@ -1,0 +1,13 @@
+# Workers static assets. Vite fingerprints everything under /assets/, so a
+# changed file gets a new URL and these can be cached forever.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Unhashed files keep their URL across deploys: cache for a day, then
+# revalidate in the background
+/textures/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/favicon*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/og-image*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
