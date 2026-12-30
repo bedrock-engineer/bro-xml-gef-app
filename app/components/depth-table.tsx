@@ -93,8 +93,8 @@ interface DepthTableProps {
  * In the "scaled" layout the body rows are positioned on the chart's y scale
  * (via makeDepthToPixel with a flush, zero top margin) so they line up with the
  * chart's bands; the column headers sit in a fixed band above. Text cells
- * truncate; a grain column is a sparkline (a dot per layer on a shared log µm
- * axis).
+ * truncate; a grain column is a sparkline (a range bar or dot per
+ * layer on a shared log µm axis).
  */
 export function DepthTable({
   rows,
