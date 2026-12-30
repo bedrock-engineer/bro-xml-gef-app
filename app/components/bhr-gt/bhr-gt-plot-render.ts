@@ -1,39 +1,20 @@
 import * as Plot from "@observablehq/plot";
-import { max, min } from "d3-array";
 import { scaleBand } from "d3-scale";
 import type { Coded } from "@bedrock-engineer/bro-xml-parser";
+import { buildBoreLogPlot } from "~/components/bore-log-plot";
 import type { BoreLayer } from "~/types/bro-data";
+import { bhrgtLithology, buildSoilBands } from "~/util/bro-lithology";
 import { describeCode, formatCode } from "~/util/format";
+import type { TranslateFunction } from "~/util/plot-config";
 import {
   LAB_TEST_CATEGORIES,
   type LabTestCategory,
 } from "./determination-types";
-import {
-  PLOT_MARGINS,
-  depthYScaleOptions,
-  hiddenXAxisConfig,
-  createWatermarkMark,
-  filterLayersByPixelHeight,
-  groundwaterMarks,
-} from "~/util/plot-config";
-import {
-  bhrgtLithology,
-  buildSoilBands,
-  injectHatchPatterns,
-  type SoilBand,
-} from "~/util/bro-lithology";
 
-/** Minimal shape of i18next's t() used here (dynamic keys, returns a string). */
-export type TranslateFunction = (key: string) => string;
-
-// Per-layer attributes now live in the depth-aligned HTML details table beside
+// Per-layer attributes live in the depth-aligned HTML details table beside
 // the chart, so the SVG only needs room for the lab-sample indicator columns
 // (which extend to ~x=1.43) plus the groundwater marker.
 const BHRGT_MARGIN_RIGHT = 100;
-
-// Soil bands sit flush with the top of the plot frame (no reserved label band);
-// the depth/NAP unit label lives in the HTML header above the chart instead.
-const BHRGT_MARGIN_TOP = 0;
 
 // Derived from LAB_TEST_CATEGORIES to ensure they stay in sync
 export const CATEGORY_ORDER = Object.keys(
@@ -57,171 +38,72 @@ export interface SampleLine {
 interface BuildBhrgtPlotOptions {
   layers: Array<BoreLayer>;
   sampleLines: Array<SampleLine>;
-  /** Depth axis extent [min, max]. Defaults to this log's own layers; pass the
-   *  range across all logs so switching logs keeps the axis fixed. */
-  depthRange?: [number, number];
+  /** Depth axis extent [min, max], across all logs so switching logs keeps
+   *  the axis fixed */
+  depthRange: [number, number];
   /** Groundwater depth during drilling (m below surface) */
   groundwaterLevel?: number | null;
-  /** Surface elevation (m NAP). When set and napMode is on, the depth axis is
-   *  relabelled to NAP elevation. */
-  surfaceNap?: number | null;
-  /** Label the depth axis as m NAP rather than m below surface. */
-  napMode?: boolean;
+  /** Surface elevation (m NAP) to label the depth axis in m NAP; null for
+   *  depths below surface */
+  napSurface: number | null;
   width: number;
   height: number;
   t: TranslateFunction;
 }
 
 /**
- * Build the BHR-GT bore plot SVG, ready to append to the DOM.
- * Returns null when there are no layers to render.
+ * Build the BHR-GT bore plot SVG, ready to append to the DOM: the shared soil
+ * column plus a column per lab test category showing where samples were
+ * taken. Returns null when there are no layers to render.
  */
 export function buildBhrgtPlot({
   layers,
   sampleLines,
   depthRange,
   groundwaterLevel,
-  surfaceNap,
-  napMode,
+  napSurface,
   width,
   height,
   t,
 }: BuildBhrgtPlotOptions): (SVGSVGElement | HTMLElement) | null {
-  if (layers.length === 0) {
-    return null;
-  }
-
-  // Depth range: the shared across-logs extent when given, else this log's own.
-  const [minDepth, maxDepth] = depthRange ?? [
-    min(layers.map((l) => l.upperBoundary)) ?? 0,
-    max(layers.map((l) => l.lowerBoundary)) ?? 0,
-  ];
-  const plotHeight = height - PLOT_MARGINS.top - PLOT_MARGINS.bottom - 20;
-
-  // In NAP mode the y axis still positions by depth, but tick labels show the
-  // NAP elevation (surface − depth) instead of depth below surface.
-  const useNap = napMode === true && surfaceNap != null;
-  const tickFormat = useNap
-    ? (depth: number) => (surfaceNap - depth).toFixed(1)
-    : undefined;
-
-  const layersWithLabels = filterLayersByPixelHeight(
-    layers,
-    plotHeight,
-    minDepth,
-    maxDepth,
-  );
-
-  // Split each layer into proportional soil-composition bands (main soil +
-  // admixtures), coloured by soil type with a hatch overlay per band.
-  const soilBands = buildSoilBands(
-    layers.map((layer) => bhrgtLithology(layer)),
-  );
-  const hatchedBands = soilBands.filter((b) => b.hatchId);
-
-  const plot = Plot.plot({
-    style: {
-      overflow: "visible",
-      backgroundColor: "white",
-    },
+  return buildBoreLogPlot({
+    layers: layers.map((layer) => ({
+      top: layer.upperBoundary,
+      bottom: layer.lowerBoundary,
+      label: layerSoilName(layer),
+      title: formatBHRGTLayerTitle(layer, t),
+    })),
+    bands: buildSoilBands(layers.map((layer) => bhrgtLithology(layer))),
+    depthRange,
     width,
     height,
-    marginLeft: PLOT_MARGINS.left,
     marginRight: BHRGT_MARGIN_RIGHT,
-    marginTop: BHRGT_MARGIN_TOP,
-    marginBottom: PLOT_MARGINS.bottom,
-    // Pass fill values verbatim (hex colours and url(#pattern) refs)
-    color: { type: "identity" },
-    x: hiddenXAxisConfig,
-    // Shares its domain + range with the HTML details table's d3 scale.
-    y: {
-      ...depthYScaleOptions(height, minDepth, maxDepth, BHRGT_MARGIN_TOP),
-      tickFormat,
-    },
+    // Soil bands sit flush with the top of the plot frame; the depth unit
+    // lives in the HTML header above the chart instead
+    marginTop: 0,
+    // ~the strip width (in ems) so readable multi-word names stay on one line
+    labelLineWidth: 15,
+    groundwaterLevel,
+    napSurface,
     marks: [
-      // Soil composition bands: main soil + admixtures, widths proportional to
-      // the BRO admixture grades (e.g. sterkZandigeKlei ≈ half sand).
-      Plot.rect(soilBands, {
-        x1: "x1",
-        x2: "x2",
-        y1: "y1",
-        y2: "y2",
-        fill: "color",
+      // Sample interval lines showing lab test locations
+      Plot.rect(sampleLines, {
+        x1: (d: SampleLine) => sampleCategoryScale(d.category) ?? 1.01,
+        x2: (d: SampleLine) =>
+          (sampleCategoryScale(d.category) ?? 1.01) +
+          sampleCategoryScale.bandwidth(),
+        y1: "beginDepth",
+        y2: "endDepth",
+        fill: (d: SampleLine) => LAB_TEST_CATEGORIES[d.category].color,
         stroke: "white",
         strokeWidth: 0.5,
-      }),
-      // Hatch overlay per band (second visual channel beyond colour)
-      Plot.rect(hatchedBands, {
-        x1: "x1",
-        x2: "x2",
-        y1: "y1",
-        y2: "y2",
-        fill: (d: SoilBand) => `url(#${d.hatchId})`,
-        stroke: null,
-      }),
-      // Transparent full-width overlay carrying the per-layer tooltip
-      Plot.rect(layers, {
-        x1: 0,
-        x2: 1,
-        y1: "upperBoundary",
-        y2: "lowerBoundary",
-        fill: "transparent",
-        title: (d: BoreLayer) => formatBHRGTLayerTitle(d, t),
+        title: (d: SampleLine) =>
+          `${t(`labTestType.${d.category}`)}\n${d.beginDepth.toFixed(2)} – ${d.endDepth.toFixed(2)} m`,
         tip: true,
       }),
-      // Soil-name labels for layers tall enough in pixels. A white halo
-      // (paint-order: stroke) plus wrapping keeps names legible over the
-      // narrow, dark soil bands instead of hard-truncating them.
-      Plot.text(layersWithLabels, {
-        x: 0.5,
-        y: (d: BoreLayer) =>
-          d.upperBoundary + (d.lowerBoundary - d.upperBoundary) / 2,
-        text: (d: BoreLayer) => layerSoilName(d),
-        fill: "black",
-        stroke: "white",
-        strokeWidth: 2,
-        paintOrder: "stroke",
-        fontSize: 9,
-        textAnchor: "middle",
-        // ~the strip width (in ems) so readable multi-word names stay on one line
-        lineWidth: 15,
-        lineHeight: 1,
-      }),
-      // Sample interval lines showing lab test locations
-      ...(sampleLines.length > 0
-        ? [
-            Plot.rect(sampleLines, {
-              x1: (d: SampleLine) => sampleCategoryScale(d.category) ?? 1.01,
-              x2: (d: SampleLine) =>
-                (sampleCategoryScale(d.category) ?? 1.01) +
-                sampleCategoryScale.bandwidth(),
-              y1: "beginDepth",
-              y2: "endDepth",
-              fill: (d: SampleLine) => LAB_TEST_CATEGORIES[d.category].color,
-              stroke: "white",
-              strokeWidth: 0.5,
-              title: (d: SampleLine) =>
-                `${t(`labTestType.${d.category}`)}\n${d.beginDepth.toFixed(2)} – ${d.endDepth.toFixed(2)} m`,
-              tip: true,
-            }),
-          ]
-        : []),
-      // Groundwater level during drilling
-      ...groundwaterMarks(groundwaterLevel, t, useNap ? surfaceNap : null),
-      Plot.frame(),
-      createWatermarkMark(t("chartWatermark")),
     ],
+    t,
   });
-
-  // Inject the hatch <pattern> defs the bands reference via url(#…).
-  const svg = (
-    plot.tagName.toLowerCase() === "svg" ? plot : plot.querySelector("svg")
-  ) as SVGElement | null;
-  if (svg) {
-    injectHatchPatterns(svg);
-  }
-
-  return plot;
 }
 
 /** A labelled per-layer attribute, ready for the tooltip or the details table. */
